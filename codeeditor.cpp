@@ -4,6 +4,7 @@
 #include <QToolTip>
 #include <QHelpEvent>
 #include <QKeyEvent>
+#include <QHash>
 
 CodeEditor::CodeEditor(QWidget *parent) : QPlainTextEdit(parent)
 {
@@ -82,10 +83,76 @@ void CodeEditor::resizeEvent(QResizeEvent *e)
 
 void CodeEditor::keyPressEvent(QKeyEvent *event)
 {
+    static const QHash<QChar, QChar> autoPairs = {
+        {'(', ')'},
+        {'[', ']'},
+        {'{', '}'},
+        {'"', '"'},
+        {'\'', '\''}
+    };
+    static const QString closingChars = ")]}\"'";
+
     // Convertir Tab en 4 espacios
     if (event->key() == Qt::Key_Tab && !(event->modifiers() & Qt::ControlModifier)) {
         insertPlainText("    ");
         return;
+    }
+
+    // Borrado inteligente de pares vacíos: () [] {} "" ''
+    if (event->key() == Qt::Key_Backspace && !textCursor().hasSelection()) {
+        QTextCursor cursor = textCursor();
+        int posInBlock = cursor.positionInBlock();
+        QString blockText = cursor.block().text();
+        if (posInBlock > 0 && posInBlock < blockText.length()) {
+            QChar left = blockText.at(posInBlock - 1);
+            QChar right = blockText.at(posInBlock);
+            if (autoPairs.contains(left) && autoPairs.value(left) == right) {
+                cursor.beginEditBlock();
+                cursor.deletePreviousChar();
+                cursor.deleteChar();
+                cursor.endEditBlock();
+                return;
+            }
+        }
+    }
+
+    // Autocierre de paréntesis, corchetes, llaves y comillas
+    QString text = event->text();
+    if (text.length() == 1) {
+        QChar ch = text.at(0);
+        QTextCursor cursor = textCursor();
+
+        // Si hay texto seleccionado y se presiona un carácter de apertura, envolver la selección
+        if (cursor.hasSelection() && autoPairs.contains(ch)) {
+            QChar closeCh = autoPairs.value(ch);
+            QString selected = cursor.selectedText();
+            cursor.beginEditBlock();
+            cursor.insertText(QString(ch) + selected + QString(closeCh));
+            cursor.endEditBlock();
+            return;
+        }
+
+        // Si el carácter siguiente ya es el de cierre, solo avanzar el cursor
+        if (closingChars.contains(ch) && !cursor.hasSelection()) {
+            int posInBlock = cursor.positionInBlock();
+            QString blockText = cursor.block().text();
+            if (posInBlock < blockText.length() && blockText.at(posInBlock) == ch) {
+                cursor.movePosition(QTextCursor::Right);
+                setTextCursor(cursor);
+                return;
+            }
+        }
+
+        // Insertar par de apertura + cierre y posicionar el cursor en medio
+        if (autoPairs.contains(ch)) {
+            QChar closeCh = autoPairs.value(ch);
+            cursor.beginEditBlock();
+            cursor.insertText(QString(ch) + QString(closeCh));
+            cursor.movePosition(QTextCursor::Left);
+            cursor.endEditBlock();
+            setTextCursor(cursor);
+            return;
+        }
     }
 
     // Auto-indentación en Enter (añade 4 espacios extra si la línea termina en ':')
