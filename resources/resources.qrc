@@ -2,6 +2,8 @@
 <qresource prefix="/">
     <file>ChazarIDEV1.svg</file>
     <file>python.svg</file>
+    <file>play.svg</file>
+    <file>analyze.svg</file>
     <file alias="icon.svg">ChazarIDEV1.svg</file>
 </qresource>
 </RCC>
