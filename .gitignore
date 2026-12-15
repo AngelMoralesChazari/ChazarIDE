@@ -6,6 +6,9 @@ bin/
 temp_run
 temp_run.cpp
 
+# Documentación personal del usuario (excluida del repositorio)
+ARQUITECTURA_CHAZARIDE.md
+
 # Qt Creator & IDE files
 *.user
 *.autosave
