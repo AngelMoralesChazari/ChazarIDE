@@ -36,7 +36,7 @@
         <property name="minimumSize">
          <size>
           <width>0</width>
-          <height>400</height>
+          <height>120</height>
          </size>
         </property>
         <property name="currentIndex">
@@ -74,10 +74,10 @@
         </widget>
        </widget>
        <widget class="QPlainTextEdit" name="plainTextEdit">
-        <property name="maximumSize">
+        <property name="minimumSize">
          <size>
-          <width>16777215</width>
-          <height>140</height>
+          <width>0</width>
+          <height>60</height>
          </size>
         </property>
        </widget>
@@ -112,7 +112,6 @@
     </property>
     <addaction name="action_Compilar"/>
     <addaction name="action_Ejecutar_programa"/>
-    <addaction name="action_Compilar_y_Ejecutar"/>
    </widget>
    <addaction name="menu_Archivo"/>
    <addaction name="menu_Ejecutar"/>
@@ -122,16 +121,18 @@
    <property name="windowTitle">
     <string>toolBar</string>
    </property>
+   <property name="movable">
+    <bool>false</bool>
+   </property>
+   <property name="toolButtonStyle">
+    <enum>Qt::ToolButtonStyle::ToolButtonIconOnly</enum>
+   </property>
    <attribute name="toolBarArea">
     <enum>TopToolBarArea</enum>
    </attribute>
    <attribute name="toolBarBreak">
     <bool>false</bool>
    </attribute>
-   <addaction name="action_Guardar"/>
-   <addaction name="action_Guardar_como_2"/>
-   <addaction name="separator"/>
-   <addaction name="separator"/>
    <addaction name="action_Compilar"/>
    <addaction name="action_Ejecutar_programa"/>
   </widget>
@@ -140,7 +141,13 @@
     <iconset theme="QIcon::ThemeIcon::DocumentNew"/>
    </property>
    <property name="text">
-    <string>&amp;Nuevo archivo</string>
+    <string>&amp;Nuevo</string>
+   </property>
+   <property name="toolTip">
+    <string>Nuevo archivo (Ctrl+N)</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+N</string>
    </property>
   </action>
   <action name="action_Abrir_archivo">
@@ -148,7 +155,10 @@
     <iconset theme="QIcon::ThemeIcon::DocumentOpen"/>
    </property>
    <property name="text">
-    <string>&amp;Abrir archivo</string>
+    <string>&amp;Abrir archivo...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+O</string>
    </property>
   </action>
   <action name="action_Guardar">
@@ -157,6 +167,12 @@
    </property>
    <property name="text">
     <string>&amp;Guardar</string>
+   </property>
+   <property name="toolTip">
+    <string>Guardar archivo (Ctrl+S)</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+S</string>
    </property>
   </action>
   <action name="action_Salir">
@@ -169,7 +185,13 @@
     <iconset theme="applications-development"/>
    </property>
    <property name="text">
-    <string>&amp;Compilar</string>
+    <string>&amp;Analizar</string>
+   </property>
+   <property name="toolTip">
+    <string>Analizar léxico, sintaxis y semántica (F7)</string>
+   </property>
+   <property name="shortcut">
+    <string>F7</string>
    </property>
   </action>
   <action name="action_Ejecutar_programa">
@@ -177,7 +199,13 @@
     <iconset theme="system-run"/>
    </property>
    <property name="text">
-    <string>&amp;Ejecutar programa</string>
+    <string>&amp;Ejecutar</string>
+   </property>
+   <property name="toolTip">
+    <string>Ejecutar archivo actual (F5)</string>
+   </property>
+   <property name="shortcut">
+    <string>F5</string>
    </property>
   </action>
   <action name="action_Compilar_y_Ejecutar">
@@ -195,7 +223,10 @@
     <iconset theme="QIcon::ThemeIcon::DocumentSaveAs"/>
    </property>
    <property name="text">
-    <string>&amp;Guardar como</string>
+    <string>&amp;Guardar como...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+S</string>
    </property>
   </action>
   <action name="action_Salir_2">
@@ -204,6 +235,9 @@
    </property>
    <property name="text">
     <string>&amp;Salir</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Q</string>
    </property>
   </action>
  </widget>
