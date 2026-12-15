@@ -9,6 +9,7 @@
 #include <QPointer>
 #include "codeeditor.h"
 #include "pythonanalyzer.h"
+#include "terminalwidget.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -64,6 +65,7 @@ private:
     QString selectedDirectoryPath() const;
 
     Ui::MainWindow *ui;
+    TerminalWidget *terminal;
     QFileSystemModel *fileModel;
     ChazarFileIconProvider *iconProvider;
     QProcess *runProcess;

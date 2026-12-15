@@ -12,6 +12,8 @@
 #include <QMenu>
 #include <QAction>
 #include <QIcon>
+#include <QToolButton>
+#include <QHBoxLayout>
 
 QIcon ChazarFileIconProvider::icon(const QFileInfo &info) const
 {
@@ -67,30 +69,58 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->treeView, &QTreeView::doubleClicked, this, &MainWindow::on_treeView_doubleClicked);
     connect(ui->treeView, &QTreeView::customContextMenuRequested, this, &MainWindow::onTreeViewContextMenu);
 
-    // Agregar acciones de Carpeta y Nuevo Archivo/Carpeta al menú y barra de herramientas
+    // Agregar acciones de Carpeta y Nueva carpeta solo al menú Archivo
     QAction *actionOpenFolder = new QAction(QIcon::fromTheme("folder-open"), "Abrir &carpeta...", this);
+    actionOpenFolder->setShortcut(QKeySequence("Ctrl+Shift+O"));
+    actionOpenFolder->setToolTip("Abrir carpeta de proyecto (Ctrl+Shift+O)");
     connect(actionOpenFolder, &QAction::triggered, this, &MainWindow::openFolderDialog);
     ui->menu_Archivo->insertAction(ui->action_Guardar, actionOpenFolder);
-    ui->toolBar->insertAction(ui->action_Guardar, actionOpenFolder);
+    ui->menu_Archivo->insertSeparator(ui->action_Guardar);
 
     QAction *actionNewFolder = new QAction(QIcon::fromTheme("folder-new"), "Nueva &carpeta...", this);
     connect(actionNewFolder, &QAction::triggered, [this]() {
         createNewFolderInDir(selectedDirectoryPath());
     });
     ui->menu_Archivo->insertAction(ui->action_Abrir_archivo, actionNewFolder);
+    ui->menu_Archivo->insertSeparator(ui->action_Abrir_archivo);
 
-    // Configurar consola inferior de salida
-    ui->plainTextEdit->setReadOnly(true);
-    QFont consoleFont("Monospace", 10);
-    consoleFont.setStyleHint(QFont::Monospace);
-    ui->plainTextEdit->setFont(consoleFont);
-    ui->plainTextEdit->setStyleSheet(
-        "QPlainTextEdit {"
-        "   background-color: #181818;"
-        "   color: #e0e0e0;"
-        "   border: 1px solid #333333;"
-        "}"
-    );
+    // Ocultar la barra de herramientas inferior y colocar Analizar/Ejecutar en la esquina derecha del menú
+    ui->action_Compilar->setIcon(QIcon(":/analyze.svg"));
+    ui->action_Ejecutar_programa->setIcon(QIcon(":/play.svg"));
+
+    removeToolBar(ui->toolBar);
+    ui->toolBar->hide();
+
+    QWidget *cornerWidget = new QWidget(this);
+    QHBoxLayout *cornerLayout = new QHBoxLayout(cornerWidget);
+    cornerLayout->setContentsMargins(0, 0, 6, 0);
+    cornerLayout->setSpacing(4);
+
+    QToolButton *analyzeBtn = new QToolButton(cornerWidget);
+    analyzeBtn->setDefaultAction(ui->action_Compilar);
+    analyzeBtn->setAutoRaise(true);
+    analyzeBtn->setIconSize(QSize(18, 18));
+
+    QToolButton *runBtn = new QToolButton(cornerWidget);
+    runBtn->setDefaultAction(ui->action_Ejecutar_programa);
+    runBtn->setAutoRaise(true);
+    runBtn->setIconSize(QSize(18, 18));
+
+    cornerLayout->addWidget(analyzeBtn);
+    cornerLayout->addWidget(runBtn);
+    ui->menubar->setCornerWidget(cornerWidget, Qt::TopRightCorner);
+
+    // Reemplazar plainTextEdit por TerminalWidget interactivo (acepta entrada de teclado)
+    terminal = new TerminalWidget(this);
+    terminal->setMinimumSize(0, 60);
+    ui->splitter->replaceWidget(1, terminal);
+    ui->plainTextEdit->deleteLater();
+
+    connect(terminal, &TerminalWidget::inputSubmitted, this, [this](const QString &text) {
+        if (runProcess && runProcess->state() == QProcess::Running) {
+            runProcess->write(text.toUtf8());
+        }
+    });
 
     // Proporciones de los paneles
     ui->splitter_2->setSizes({240, 760});
@@ -101,12 +131,7 @@ MainWindow::MainWindow(QWidget *parent)
     defaultEditor->setPlainText(
         "# Bienvenido a ChazarIDE\n"
         "# Escribe tu codigo Python aqui\n\n"
-        "def saludar(nombre: str):\n"
-        "    mensaje = f\"Hola, {nombre}!\"\n"
-        "    print(mensaje)\n"
-        "    return mensaje\n\n"
-        "if __name__ == \"__main__\":\n"
-        "    saludar(\"Mundo\")\n"
+        "print(\"Hola Mundo\")\n"
     );
 }
 
@@ -492,17 +517,17 @@ void MainWindow::on_action_Compilar_triggered()
     if (!editor) return;
 
     // Mostrar análisis completo Léxico / Sintáctico / Semántico en la consola
-    ui->plainTextEdit->clear();
-    ui->plainTextEdit->appendPlainText("=== Análisis Léxico, Sintáctico y Semántico (Python) ===");
+    terminal->clearTerminal();
+    terminal->appendOutput("=== Análisis Léxico, Sintáctico y Semántico (Python) ===\n");
 
     const QVector<Diagnostic> &diags = editor->diagnostics();
     if (diags.isEmpty()) {
-        ui->plainTextEdit->appendPlainText("[✓] No se encontraron errores léxicos, sintácticos ni semánticos.");
+        terminal->appendOutput("[✓] No se encontraron errores léxicos, sintácticos ni semánticos.\n");
     } else {
         for (const Diagnostic &d : diags) {
             QString sev = (d.severity == Diagnostic::Severity::Error) ? "ERROR" : "ADVERTENCIA";
-            ui->plainTextEdit->appendPlainText(
-                QString("[%1 - %2] Línea %3, Columna %4:\n   %5")
+            terminal->appendOutput(
+                QString("[%1 - %2] Línea %3, Columna %4:\n   %5\n")
                     .arg(sev, d.categoryLabel())
                     .arg(d.line)
                     .arg(d.column)
@@ -534,8 +559,8 @@ void MainWindow::on_action_Ejecutar_programa_triggered()
     QString ext = info.suffix().toLower();
     currentRunningLanguage = ext;
 
-    ui->plainTextEdit->clear();
-    ui->plainTextEdit->appendPlainText(QString("=== Ejecutando: %1 ===\n").arg(info.fileName()));
+    terminal->clearTerminal();
+    terminal->appendOutput(QString("=== Ejecutando: %1 ===\n\n").arg(info.fileName()));
 
     if (runProcess && runProcess->state() == QProcess::Running) {
         runProcess->kill();
@@ -548,25 +573,28 @@ void MainWindow::on_action_Ejecutar_programa_triggered()
     QString *stderrBuffer = new QString();
 
     connect(runProcess, &QProcess::readyReadStandardOutput, [this]() {
-        ui->plainTextEdit->appendPlainText(QString::fromUtf8(runProcess->readAllStandardOutput()).trimmed());
+        terminal->appendOutput(QString::fromUtf8(runProcess->readAllStandardOutput()));
     });
 
     connect(runProcess, &QProcess::readyReadStandardError, [this, stderrBuffer]() {
         QString err = QString::fromUtf8(runProcess->readAllStandardError());
         stderrBuffer->append(err);
         if (currentRunningLanguage != "py") {
-            ui->plainTextEdit->appendPlainText(err);
+            terminal->appendOutput(err);
         }
     });
 
     connect(runProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             [this, stderrBuffer](int exitCode, QProcess::ExitStatus /*status*/) {
+        terminal->setProcessRunning(false);
         if (currentRunningLanguage == "py" && !stderrBuffer->trimmed().isEmpty()) {
-            ui->plainTextEdit->appendPlainText(PythonAnalyzer::formatRuntimeError(*stderrBuffer));
+            terminal->appendOutput(PythonAnalyzer::formatRuntimeError(*stderrBuffer));
         }
         delete stderrBuffer;
-        ui->plainTextEdit->appendPlainText(QString("\n=== Proceso terminado (código %1) ===").arg(exitCode));
+        terminal->appendOutput(QString("\n=== Proceso terminado (código %1) ===\n").arg(exitCode));
     });
+
+    terminal->setProcessRunning(true);
 
     // Soporte multi-lenguaje: Python primero y otros lenguajes por extensión
     if (ext == "py" || ext.isEmpty()) {
@@ -591,7 +619,7 @@ void MainWindow::on_action_Ejecutar_programa_triggered()
         QString cmd = QString("rustc \"%1\" -o \"%2\" && \"%2\"").arg(filePath, outBin);
         runProcess->start("bash", QStringList() << "-c" << cmd);
     } else {
-        ui->plainTextEdit->appendPlainText("Extensión no reconocida automáticamente. Intentando ejecutar con bash...");
+        terminal->appendOutput("Extensión no reconocida automáticamente. Intentando ejecutar con bash...\n");
         runProcess->start("bash", QStringList() << filePath);
     }
 }
