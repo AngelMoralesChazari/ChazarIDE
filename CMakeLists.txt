@@ -21,6 +21,8 @@ add_executable(ChazarIDE
     pythonanalyzer.cpp
     codeeditor.h
     codeeditor.cpp
+    terminalwidget.h
+    terminalwidget.cpp
     resources/resources.qrc
 )
 
