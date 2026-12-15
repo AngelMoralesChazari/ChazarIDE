@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(Axiom LANGUAGES CXX)
+project(ChazarIDE LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,18 +10,24 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
-add_executable(Axiom
+add_executable(ChazarIDE
     main.cpp
     mainwindow.h
     mainwindow.cpp
     mainwindow.ui
+    pythonsyntaxhighlighter.h
+    pythonsyntaxhighlighter.cpp
+    pythonanalyzer.h
+    pythonanalyzer.cpp
+    codeeditor.h
+    codeeditor.cpp
     resources/resources.qrc
 )
 
-target_link_libraries(Axiom PRIVATE Qt6::Widgets)
+target_link_libraries(ChazarIDE PRIVATE Qt6::Widgets)
 
-# Permite ejecutar tanto ./build/Axiom como ./build/MiIDE
-add_custom_command(TARGET Axiom POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E create_symlink Axiom $<TARGET_FILE_DIR:Axiom>/MiIDE
+# Mantiene compatibilidad si se invoca ./build/Axiom o ./build/MiIDE
+add_custom_command(TARGET ChazarIDE POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E create_symlink ChazarIDE $<TARGET_FILE_DIR:ChazarIDE>/Axiom
+    COMMAND ${CMAKE_COMMAND} -E create_symlink ChazarIDE $<TARGET_FILE_DIR:ChazarIDE>/MiIDE
 )
-

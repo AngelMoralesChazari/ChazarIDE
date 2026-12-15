@@ -5,8 +5,12 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    a.setApplicationName("ChazarIDE");
+    a.setOrganizationName("ChazarIDE");
+    a.setWindowIcon(QIcon(":/icon.svg"));
+
     MainWindow w;
-    a.setWindowIcon(QIcon(":/ChazarIDEV1.svg"));
+    w.setWindowTitle("ChazarIDE");
     w.show();
     return a.exec();
 }
