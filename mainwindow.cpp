@@ -14,6 +14,9 @@
 #include <QIcon>
 #include <QToolButton>
 #include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QPushButton>
 
 QIcon ChazarFileIconProvider::icon(const QFileInfo &info) const
 {
@@ -34,9 +37,16 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle("ChazarIDE");
     setWindowIcon(QIcon(":/ChazarIDEV1.svg"));
 
-    // Configurar analizador en tiempo real (debounce de 400 ms)
+    // Detectar intérprete de Python del sistema
+    m_pythonInterpreter = PythonAnalyzer::detectPythonInterpreter();
+    if (!m_pythonInterpreter.isEmpty()) {
+        analyzer->setInterpreterPath(m_pythonInterpreter);
+        m_pythonVersion = PythonAnalyzer::pythonVersion(m_pythonInterpreter);
+    }
+
+    // Configurar analizador en tiempo real (debounce de 150 ms)
     analysisTimer->setSingleShot(true);
-    analysisTimer->setInterval(400);
+    analysisTimer->setInterval(150);
     connect(analysisTimer, &QTimer::timeout, this, &MainWindow::runLiveAnalysis);
     connect(analyzer, &PythonAnalyzer::analysisFinished, this, &MainWindow::onAnalysisFinished);
 
@@ -51,23 +61,116 @@ MainWindow::MainWindow(QWidget *parent)
         delete widget;
     }
 
-    // Configurar explorador de archivos con icono personalizado de Python
-    currentWorkspacePath = QDir::currentPath();
+    // Preparar modelo de archivos pero iniciar con el explorador en blanco hasta abrir carpeta
+    currentWorkspacePath = QDir::homePath();
     fileModel = new QFileSystemModel(this);
     iconProvider = new ChazarFileIconProvider();
     fileModel->setIconProvider(iconProvider);
     fileModel->setRootPath(QDir::homePath());
     fileModel->setFilter(QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Files);
 
-    ui->treeView->setModel(fileModel);
-    ui->treeView->setRootIndex(fileModel->index(currentWorkspacePath));
-    ui->treeView->hideColumn(1);
-    ui->treeView->hideColumn(2);
-    ui->treeView->hideColumn(3);
+    ui->treeView->setModel(nullptr);
     ui->treeView->setContextMenuPolicy(Qt::CustomContextMenu);
+    ui->treeView->setStyleSheet(
+        "QTreeView {"
+        "   background-color: #f3f3f3;"
+        "   color: #333333;"
+        "   border: none;"
+        "}"
+        "QTreeView::item:selected {"
+        "   background-color: #d6ebff;"
+        "   color: #000000;"
+        "}"
+        "QHeaderView::section {"
+        "   background-color: #f3f3f3;"
+        "   color: #555555;"
+        "   border: none;"
+        "   padding: 4px;"
+        "}"
+    );
 
     connect(ui->treeView, &QTreeView::doubleClicked, this, &MainWindow::on_treeView_doubleClicked);
     connect(ui->treeView, &QTreeView::customContextMenuRequested, this, &MainWindow::onTreeViewContextMenu);
+
+    // Construir panel lateral del Explorador estilo VS Code en tema claro
+    QWidget *explorerPanel = new QWidget(this);
+    explorerPanel->setMaximumWidth(280);
+    explorerPanel->setStyleSheet("background-color: #f3f3f3; color: #333333;");
+    QVBoxLayout *explorerLayout = new QVBoxLayout(explorerPanel);
+    explorerLayout->setContentsMargins(0, 0, 0, 0);
+    explorerLayout->setSpacing(0);
+
+    QWidget *explorerHeader = new QWidget(explorerPanel);
+    explorerHeader->setFixedHeight(30);
+    explorerHeader->setStyleSheet("background-color: #f3f3f3; border-bottom: 1px solid #dddddd;");
+    QHBoxLayout *headerLayout = new QHBoxLayout(explorerHeader);
+    headerLayout->setContentsMargins(10, 0, 4, 0);
+    headerLayout->setSpacing(2);
+
+    QLabel *explorerTitle = new QLabel("EXPLORADOR", explorerHeader);
+    explorerTitle->setStyleSheet("font-size: 11px; font-weight: bold; color: #555555; letter-spacing: 0.5px;");
+
+    auto makeHeaderBtn = [explorerHeader](const QString &iconPath, const QString &tip) {
+        QToolButton *btn = new QToolButton(explorerHeader);
+        btn->setIcon(QIcon(iconPath));
+        btn->setIconSize(QSize(16, 16));
+        btn->setAutoRaise(true);
+        btn->setToolTip(tip);
+        btn->setStyleSheet("QToolButton { border: none; padding: 3px; } QToolButton:hover { background-color: #e0e0e0; border-radius: 3px; }");
+        return btn;
+    };
+
+    QToolButton *btnNewFile = makeHeaderBtn(":/new_file.svg", "Nuevo archivo...");
+    QToolButton *btnNewFolder = makeHeaderBtn(":/new_folder.svg", "Nueva carpeta...");
+    QToolButton *btnRefresh = makeHeaderBtn(":/refresh.svg", "Recargar explorador");
+
+    connect(btnNewFile, &QToolButton::clicked, this, &MainWindow::on_action_Nuevo_archivo_triggered);
+    connect(btnNewFolder, &QToolButton::clicked, this, [this]() {
+        if (!ui->treeView->model()) {
+            QMessageBox::information(this, "Sin carpeta abierta", "Primero abre una carpeta de proyecto para crear una subcarpeta.");
+            openFolderDialog();
+            return;
+        }
+        createNewFolderInDir(selectedDirectoryPath());
+    });
+    connect(btnRefresh, &QToolButton::clicked, this, &MainWindow::refreshExplorer);
+
+    headerLayout->addWidget(explorerTitle);
+    headerLayout->addStretch();
+    headerLayout->addWidget(btnNewFile);
+    headerLayout->addWidget(btnNewFolder);
+    headerLayout->addWidget(btnRefresh);
+
+    explorerStack = new QStackedWidget(explorerPanel);
+    QWidget *emptyExplorerPage = new QWidget(explorerStack);
+    QVBoxLayout *emptyExpLayout = new QVBoxLayout(emptyExplorerPage);
+    emptyExpLayout->setContentsMargins(14, 18, 14, 14);
+    emptyExpLayout->setSpacing(10);
+
+    QLabel *noFolderLbl = new QLabel("Aún no has abierto ninguna carpeta.", emptyExplorerPage);
+    noFolderLbl->setWordWrap(true);
+    noFolderLbl->setStyleSheet("color: #666666; font-size: 12px;");
+
+    QPushButton *openFolderBtn = new QPushButton("Abrir carpeta", emptyExplorerPage);
+    openFolderBtn->setCursor(Qt::PointingHandCursor);
+    openFolderBtn->setStyleSheet(
+        "QPushButton { background-color: #0e639c; color: #ffffff; border: none; padding: 6px 12px; border-radius: 3px; font-weight: bold; }"
+        "QPushButton:hover { background-color: #1177bb; }"
+    );
+    connect(openFolderBtn, &QPushButton::clicked, this, &MainWindow::openFolderDialog);
+
+    emptyExpLayout->addWidget(noFolderLbl);
+    emptyExpLayout->addWidget(openFolderBtn);
+    emptyExpLayout->addStretch();
+
+    explorerStack->addWidget(emptyExplorerPage); // índice 0: sin carpeta abierta
+    ui->splitter_2->insertWidget(0, explorerPanel);
+    explorerStack->addWidget(ui->treeView);      // índice 1: árbol de archivos
+
+    explorerLayout->addWidget(explorerHeader);
+    explorerLayout->addWidget(explorerStack);
+    ui->splitter_2->setStretchFactor(0, 0);
+    ui->splitter_2->setStretchFactor(1, 1);
 
     // Agregar acciones de Carpeta y Nueva carpeta solo al menú Archivo
     QAction *actionOpenFolder = new QAction(QIcon::fromTheme("folder-open"), "Abrir &carpeta...", this);
@@ -122,17 +225,72 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
+    // Envolver tabWidget en QStackedWidget para mostrar pantalla de bienvenida cuando no hay archivos abiertos
+    editorStack = new QStackedWidget(this);
+    QWidget *welcomePage = new QWidget(editorStack);
+    welcomePage->setStyleSheet("background-color: #ffffff; color: #222222;");
+    QVBoxLayout *welcomeLayout = new QVBoxLayout(welcomePage);
+    welcomeLayout->setAlignment(Qt::AlignCenter);
+    welcomeLayout->setSpacing(12);
+
+    QLabel *welcomeTitle = new QLabel("ChazarIDE", welcomePage);
+    welcomeTitle->setAlignment(Qt::AlignCenter);
+    welcomeTitle->setStyleSheet("font-size: 28px; font-weight: bold; color: #222222;");
+
+    QLabel *welcomeSub = new QLabel("Crea un archivo o abre una carpeta para comenzar", welcomePage);
+    welcomeSub->setAlignment(Qt::AlignCenter);
+    welcomeSub->setStyleSheet("font-size: 13px; color: #666666;");
+
+    QHBoxLayout *quickBtnsLayout = new QHBoxLayout();
+    quickBtnsLayout->setSpacing(10);
+    auto makeQuickBtn = [welcomePage](const QString &text) {
+        QPushButton *b = new QPushButton(text, welcomePage);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setStyleSheet(
+            "QPushButton { background-color: #f3f3f3; color: #222222; border: 1px solid #cccccc; padding: 7px 14px; border-radius: 4px; }"
+            "QPushButton:hover { background-color: #e5e5e5; color: #000000; }"
+        );
+        return b;
+    };
+    QPushButton *wNewFile = makeQuickBtn("Nuevo archivo (Ctrl+N)");
+    QPushButton *wOpenFile = makeQuickBtn("Abrir archivo (Ctrl+O)");
+    QPushButton *wOpenFolder = makeQuickBtn("Abrir carpeta (Ctrl+Shift+O)");
+    connect(wNewFile, &QPushButton::clicked, this, &MainWindow::on_action_Nuevo_archivo_triggered);
+    connect(wOpenFile, &QPushButton::clicked, this, &MainWindow::on_action_Abrir_archivo_triggered);
+    connect(wOpenFolder, &QPushButton::clicked, this, &MainWindow::openFolderDialog);
+
+    quickBtnsLayout->addWidget(wNewFile);
+    quickBtnsLayout->addWidget(wOpenFile);
+    quickBtnsLayout->addWidget(wOpenFolder);
+
+    welcomeLayout->addWidget(welcomeTitle);
+    welcomeLayout->addWidget(welcomeSub);
+    welcomeLayout->addLayout(quickBtnsLayout);
+
+    editorStack->addWidget(welcomePage);   // índice 0: sin pestañas
+    ui->splitter->insertWidget(0, editorStack);
+    editorStack->addWidget(ui->tabWidget); // índice 1: con archivos abiertos
+    ui->splitter->setStretchFactor(0, 1);
+    ui->splitter->setStretchFactor(1, 0);
+
     // Proporciones de los paneles
     ui->splitter_2->setSizes({240, 760});
     ui->splitter->setSizes({440, 160});
 
-    // Pestaña inicial con plantilla en Python
-    CodeEditor *defaultEditor = createNewEditor("script.py");
-    defaultEditor->setPlainText(
-        "# Bienvenido a ChazarIDE\n"
-        "# Escribe tu codigo Python aqui\n\n"
-        "print(\"Hola Mundo\")\n"
-    );
+    // Iniciar sin ninguna pestaña de archivo abierta (como VS Code)
+    editorStack->setCurrentIndex(0);
+
+    // Mostrar permanentemente el intérprete detectado en la esquina derecha de la barra de estado
+    QLabel *interpStatusLabel = new QLabel(this);
+    interpStatusLabel->setStyleSheet("padding: 0 8px; color: #333333; font-weight: 500;");
+    if (m_pythonInterpreter.isEmpty()) {
+        interpStatusLabel->setText("Python: No detectado");
+        ui->statusbar->showMessage("Advertencia: No se detectó un intérprete de Python en el sistema.");
+    } else {
+        interpStatusLabel->setText(QString("%1 (%2)").arg(m_pythonVersion, m_pythonInterpreter));
+        ui->statusbar->showMessage(QString("%1 detectado correctamente").arg(m_pythonVersion), 4000);
+    }
+    ui->statusbar->addPermanentWidget(interpStatusLabel);
 }
 
 MainWindow::~MainWindow()
@@ -181,13 +339,14 @@ CodeEditor* MainWindow::createNewEditor(const QString &title, const QString &fil
     editor->setCurrentFilePath(filePath);
 
     if (isPythonFile(filePath.isEmpty() ? title : filePath)) {
-        new PythonSyntaxHighlighter(editor->document());
+        editor->setHighlighter(new PythonSyntaxHighlighter(editor->document()));
     }
 
     connect(editor, &QPlainTextEdit::textChanged, this, &MainWindow::scheduleAnalysis);
 
     int index = ui->tabWidget->addTab(editor, title);
     ui->tabWidget->setCurrentIndex(index);
+    editorStack->setCurrentIndex(1);
     updateTabAppearance(editor);
     editor->setFocus();
     scheduleAnalysis();
@@ -223,7 +382,7 @@ void MainWindow::closeTab(int index)
     delete widget;
 
     if (ui->tabWidget->count() == 0) {
-        createNewEditor();
+        editorStack->setCurrentIndex(0);
     }
 }
 
@@ -258,10 +417,13 @@ void MainWindow::runLiveAnalysis()
     analyzer->analyze(editor->toPlainText());
 }
 
-void MainWindow::onAnalysisFinished(const QVector<Diagnostic> &diagnostics)
+void MainWindow::onAnalysisFinished(const QVector<Diagnostic> &diagnostics, const QVector<SyntaxToken> &tokens)
 {
     if (!analyzingEditor) return;
     analyzingEditor->setDiagnostics(diagnostics);
+    if (analyzingEditor->highlighter()) {
+        analyzingEditor->highlighter()->setTokens(tokens);
+    }
 
     int errors = 0;
     int warnings = 0;
@@ -270,8 +432,10 @@ void MainWindow::onAnalysisFinished(const QVector<Diagnostic> &diagnostics)
         else ++warnings;
     }
 
+    QString interpLabel = m_pythonVersion.isEmpty() ? "Python" : m_pythonVersion;
+
     if (errors == 0 && warnings == 0) {
-        ui->statusbar->showMessage("Python: Sin errores léxicos, sintácticos ni semánticos ✓");
+        ui->statusbar->showMessage(interpLabel + ": Sin errores léxicos, sintácticos ni semánticos ✓");
     } else {
         QString firstMsg;
         if (!diagnostics.isEmpty()) {
@@ -282,7 +446,7 @@ void MainWindow::onAnalysisFinished(const QVector<Diagnostic> &diagnostics)
                            .arg(first.message);
         }
         ui->statusbar->showMessage(
-            QString("Python: %1 error(es), %2 advertencia(s)%3").arg(errors).arg(warnings).arg(firstMsg)
+            QString("%1: %2 error(es), %3 advertencia(s)%4").arg(interpLabel).arg(errors).arg(warnings).arg(firstMsg)
         );
     }
 }
@@ -300,9 +464,26 @@ void MainWindow::openFolderDialog()
     QString dir = QFileDialog::getExistingDirectory(this, "Abrir Carpeta de Proyecto", currentWorkspacePath);
     if (!dir.isEmpty()) {
         currentWorkspacePath = dir;
+        if (!ui->treeView->model()) {
+            ui->treeView->setModel(fileModel);
+            ui->treeView->hideColumn(1);
+            ui->treeView->hideColumn(2);
+            ui->treeView->hideColumn(3);
+        }
         ui->treeView->setRootIndex(fileModel->index(dir));
+        explorerStack->setCurrentIndex(1);
         ui->statusbar->showMessage("Carpeta abierta: " + dir, 3000);
     }
+}
+
+void MainWindow::refreshExplorer()
+{
+    if (!ui->treeView->model()) return;
+    QString currentRoot = currentWorkspacePath;
+    fileModel->setRootPath("");
+    fileModel->setRootPath(currentRoot);
+    ui->treeView->setRootIndex(fileModel->index(currentRoot));
+    ui->statusbar->showMessage("Explorador actualizado.", 1500);
 }
 
 void MainWindow::createNewFileInDir(const QString &dirPath)
@@ -445,7 +626,12 @@ void MainWindow::on_treeView_doubleClicked(const QModelIndex &index)
 
 void MainWindow::on_action_Nuevo_archivo_triggered()
 {
-    createNewFileInDir(selectedDirectoryPath());
+    if (!ui->treeView->model()) {
+        // Sin carpeta abierta: crear pestaña nueva en blanco en memoria (como VS Code)
+        createNewEditor("Sin título.py");
+    } else {
+        createNewFileInDir(selectedDirectoryPath());
+    }
 }
 
 void MainWindow::on_action_Abrir_archivo_triggered()
@@ -596,10 +782,11 @@ void MainWindow::on_action_Ejecutar_programa_triggered()
 
     terminal->setProcessRunning(true);
 
-    // Soporte multi-lenguaje: Python primero y otros lenguajes por extensión
+    // Soporte multi-lenguaje: Python primero (usando el intérprete detectado) y otros lenguajes por extensión
     if (ext == "py" || ext.isEmpty()) {
         currentRunningLanguage = "py";
-        runProcess->start("python3", QStringList() << "-u" << filePath);
+        QString pyExe = m_pythonInterpreter.isEmpty() ? QString("python3") : m_pythonInterpreter;
+        runProcess->start(pyExe, QStringList() << "-u" << filePath);
     } else if (ext == "js") {
         runProcess->start("node", QStringList() << filePath);
     } else if (ext == "sh") {

@@ -7,6 +7,7 @@
 #include <QProcess>
 #include <QTimer>
 #include <QPointer>
+#include <QStackedWidget>
 #include "codeeditor.h"
 #include "pythonanalyzer.h"
 #include "terminalwidget.h"
@@ -41,6 +42,7 @@ private slots:
     void on_action_Compilar_y_Ejecutar_triggered();
 
     void openFolderDialog();
+    void refreshExplorer();
     void createNewFileInDir(const QString &dirPath);
     void createNewFolderInDir(const QString &dirPath);
     void deleteSelectedPath(const QModelIndex &index);
@@ -53,7 +55,7 @@ private slots:
 
     void scheduleAnalysis();
     void runLiveAnalysis();
-    void onAnalysisFinished(const QVector<Diagnostic> &diagnostics);
+    void onAnalysisFinished(const QVector<Diagnostic> &diagnostics, const QVector<SyntaxToken> &tokens);
 
 private:
     CodeEditor* currentEditor() const;
@@ -66,6 +68,8 @@ private:
 
     Ui::MainWindow *ui;
     TerminalWidget *terminal;
+    QStackedWidget *explorerStack;
+    QStackedWidget *editorStack;
     QFileSystemModel *fileModel;
     ChazarFileIconProvider *iconProvider;
     QProcess *runProcess;
@@ -74,6 +78,8 @@ private:
     QPointer<CodeEditor> analyzingEditor;
     QString currentWorkspacePath;
     QString currentRunningLanguage;
+    QString m_pythonInterpreter;
+    QString m_pythonVersion;
 };
 
 #endif // MAINWINDOW_H
