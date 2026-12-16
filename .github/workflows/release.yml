@@ -1,0 +1,183 @@
+name: Release ChazarIDE (Linux, Windows, macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión del paquete (ej. 0.1.0-beta)'
+        required: false
+        default: '0.1.0-beta'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt6 and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential qt6-base-dev libgl1-mesa-dev
+
+      - name: Configure and build ChazarIDE
+        run: |
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j$(nproc)
+
+      - name: Package Linux bundle (.tar.gz)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$GITHUB_REF_NAME" = "main" ]; then
+            VERSION="${{ github.event.inputs.version || '0.1.0-beta' }}"
+          fi
+          mkdir -p dist
+          STAGE=$(mktemp -d)
+          cp build/ChazarIDE "$STAGE/"
+          cp resources/ChazarIDEV1.svg "$STAGE/"
+          cp installer/linux/install.sh "$STAGE/"
+          cp README.md "$STAGE/"
+          chmod +x "$STAGE/ChazarIDE" "$STAGE/install.sh"
+          tar -czf "dist/ChazarIDE-v${VERSION}-linux-x86_64.tar.gz" -C "$STAGE" .
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chazaride-linux
+          path: dist/*.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+
+      - name: Configure and build ChazarIDE
+        shell: pwsh
+        run: |
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+
+      - name: Collect Qt6 runtime with windeployqt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build\package -Force | Out-Null
+          Copy-Item build\Release\ChazarIDE.exe build\package\
+          windeployqt --release --no-translations build\package\ChazarIDE.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'main') {
+            $version = "${{ github.event.inputs.version }}"
+            if ([string]::IsNullOrWhiteSpace($version)) { $version = '0.1.0-beta' }
+          }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Compress-Archive -Path build\package\* -DestinationPath "dist\ChazarIDE-v${version}-windows-x64.zip" -Force
+
+      - name: Ensure Inno Setup 6 and build Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          if ([string]::IsNullOrWhiteSpace($version) -or $version -eq 'main') {
+            $version = "${{ github.event.inputs.version }}"
+            if ([string]::IsNullOrWhiteSpace($version)) { $version = '0.1.0-beta' }
+          }
+          & $iscc "/DMyAppVersion=$version" installer\windows\chazaride-setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chazaride-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          host: 'mac'
+          target: 'desktop'
+          arch: 'clang_64'
+
+      - name: Configure and build ChazarIDE.app
+        run: |
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+
+      - name: Package macOS .dmg with macdeployqt
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$GITHUB_REF_NAME" = "main" ]; then
+            VERSION="${{ github.event.inputs.version || '0.1.0-beta' }}"
+          fi
+          mkdir -p dist
+          APP_PATH="build/ChazarIDE.app"
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find build -name "ChazarIDE.app" -type d | head -n 1)
+          fi
+          macdeployqt "$APP_PATH" -dmg
+          DMG_GEN=$(find build -name "*.dmg" | head -n 1)
+          cp "$DMG_GEN" "dist/ChazarIDE-v${VERSION}-macOS.dmg"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chazaride-macos
+          path: dist/*.dmg
+
+  release:
+    needs: [build-linux, build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Flatten release assets
+        run: |
+          mkdir -p final-release
+          find release-assets -type f -exec cp -v {} final-release/ \;
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "ChazarIDE ${{ github.ref_name }}"
+          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') }}
+          generate_release_notes: true
+          files: final-release/*
