@@ -26,6 +26,10 @@ add_executable(ChazarIDE
     resources/resources.qrc
 )
 
+if(WIN32)
+    target_sources(ChazarIDE PRIVATE installer/windows/chazaride.rc)
+endif()
+
 target_link_libraries(ChazarIDE PRIVATE Qt6::Widgets)
 
 set_target_properties(ChazarIDE PROPERTIES

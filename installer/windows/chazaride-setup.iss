@@ -5,7 +5,7 @@
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.0-beta"
 #endif
-#define MyAppPublisher "ChazarIDE"
+#define MyAppPublisher "AB Software Group"
 #define MyAppURL "https://github.com/AngelMoralesChazari/ChazarIDE"
 #define MyAppExeName "ChazarIDE.exe"
 
@@ -23,13 +23,18 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist
 OutputBaseFilename=ChazarIDE-{#MyAppVersion}-Setup
+SetupIconFile=chazaride.ico
+UninstallDisplayIcon={app}\chazaride.ico
+WizardStyle=modern
+WizardImageFile=wizard-sidebar.bmp
+WizardSmallImageFile=wizard-small.bmp
+ShowLanguageDialog=yes
 Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-WizardStyle=modern
 ChangesAssociations=yes
 
 [Languages]
@@ -38,18 +43,19 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 spanish.WelcomeLabel1=Bienvenido al instalador de ChazarIDE {#MyAppVersion}
-spanish.WelcomeLabel2=Este asistente instalara ChazarIDE en tu equipo.%n%nChazarIDE es un entorno de desarrollo ligero en C++/Qt6 con analisis lexico, sintactico y semantico para Python, terminal interactiva y ejecucion multi-lenguaje.
+spanish.WelcomeLabel2=Este asistente instalara ChazarIDE (AB Software Group) en tu equipo.%n%nChazarIDE es un entorno de desarrollo ligero en C++/Qt6 con analisis lexico, sintactico y semantico para Python, terminal interactiva y ejecucion multi-lenguaje.
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear acceso directo en el Escritorio"; GroupDescription: "Accesos directos:"
 
 [Files]
 Source: "..\..\build\package\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "chazaride.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\ChazarIDE"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\ChazarIDE"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\chazaride.ico"
 Name: "{group}\Desinstalar ChazarIDE"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\ChazarIDE"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\ChazarIDE"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\chazaride.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Ejecutar ChazarIDE ahora"; Flags: nowait postinstall skipifsilent
