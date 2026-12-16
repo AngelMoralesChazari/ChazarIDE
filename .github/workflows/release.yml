@@ -124,17 +124,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Qt6
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.0'
-          host: 'mac'
-          target: 'desktop'
-          arch: 'clang_64'
+      - name: Install Qt6 via Homebrew
+        run: |
+          brew install qt@6
+          echo "$(brew --prefix qt@6)/bin" >> $GITHUB_PATH
 
       - name: Configure and build ChazarIDE.app
         run: |
-          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)"
           cmake --build build --config Release
 
       - name: Package macOS .dmg with macdeployqt
