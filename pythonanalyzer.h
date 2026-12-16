@@ -36,6 +36,30 @@ struct Diagnostic
     }
 };
 
+struct SyntaxToken
+{
+    enum class Type {
+        KeywordControl,
+        KeywordDecl,
+        Builtin,
+        String,
+        Comment,
+        Number,
+        FunctionDef,
+        FunctionCall,
+        ClassDef,
+        Decorator,
+        Self,
+        Variable,
+        Operator
+    };
+
+    int line = 1;
+    int column = 1;
+    int length = 1;
+    Type type = Type::KeywordDecl;
+};
+
 class PythonAnalyzer : public QObject
 {
     Q_OBJECT
@@ -44,18 +68,24 @@ public:
     explicit PythonAnalyzer(QObject *parent = nullptr);
     ~PythonAnalyzer();
 
+    void setInterpreterPath(const QString &path);
+    QString interpreterPath() const { return m_pythonPath; }
+
     void analyze(const QString &code);
 
+    static QString detectPythonInterpreter();
+    static QString pythonVersion(const QString &pythonPath);
     static QString formatRuntimeError(const QString &rawStderr);
 
 signals:
-    void analysisFinished(const QVector<Diagnostic> &diagnostics);
+    void analysisFinished(const QVector<Diagnostic> &diagnostics, const QVector<SyntaxToken> &tokens);
 
 private slots:
     void onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
 
 private:
     QProcess *m_process;
+    QString m_pythonPath;
     QString m_pendingCode;
     bool m_hasPending = false;
 

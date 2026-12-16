@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QStandardPaths>
 
 static const char *ANALYZER_PYTHON_SCRIPT = R"PY(
 import sys
@@ -10,10 +11,15 @@ import io
 import ast
 import json
 import tokenize
+import keyword
 import builtins
 
 code = sys.stdin.read()
 diagnostics = []
+syntax_tokens = []
+
+BUILTIN_NAMES = set(dir(builtins)) | {"__name__", "__file__", "__doc__", "__package__"}
+SOFT_KEYWORDS = set(getattr(keyword, "softkwlist", []))
 
 def add_diag(line, col, length, category, severity, message):
     diagnostics.append({
@@ -23,6 +29,16 @@ def add_diag(line, col, length, category, severity, message):
         "category": category,
         "severity": severity,
         "message": message
+    })
+
+def add_token(line, col, length, tok_type):
+    if length <= 0:
+        return
+    syntax_tokens.append({
+        "line": int(line),
+        "col": int(col) + 1,
+        "len": int(length),
+        "type": tok_type
     })
 
 def translate_syntax_error(msg, text_line):
@@ -51,19 +67,76 @@ def translate_syntax_error(msg, text_line):
         return "Error de sintaxis: revisa paréntesis, operadores, dos puntos o palabras clave en esta línea.", "syntax"
     return f"Error de sintaxis: {msg}", "syntax"
 
-# 1. Análisis Léxico con tokenize
+# 1. Análisis Léxico + Extracción de tokens reales desde el intérprete Python
+CONTROL_KEYWORDS = {
+    "if", "elif", "else", "for", "while", "return", "import", "from", "as",
+    "try", "except", "finally", "raise", "with", "break", "continue", "pass",
+    "yield", "match", "case"
+}
+
 lexical_failed = False
+prev_tok_string = ""
+prev_is_at = False
 try:
-    tokens = list(tokenize.generate_tokens(io.StringIO(code).readline))
-    for tok in tokens:
-        if tok.type == tokenize.ERRORTOKEN:
-            ch = tok.string
+    all_tokens = list(tokenize.generate_tokens(io.StringIO(code).readline))
+    n_tokens = len(all_tokens)
+    for idx, tok in enumerate(all_tokens):
+        ttype = tok.type
+        tstr = tok.string
+        sline, scol = tok.start
+        eline, ecol = tok.end
+
+        if ttype == tokenize.ERRORTOKEN:
             add_diag(
-                tok.start[0], tok.start[1] + 1, max(1, len(ch)),
+                sline, scol + 1, max(1, len(tstr)),
                 "lexical", "error",
-                f"Token léxico inválido '{ch}': carácter no permitido en Python."
+                f"Token léxico inválido '{tstr}': carácter no permitido en Python."
             )
             lexical_failed = True
+        elif ttype == tokenize.COMMENT:
+            add_token(sline, scol, len(tstr), "comment")
+        elif ttype == tokenize.STRING:
+            if sline == eline:
+                add_token(sline, scol, ecol - scol, "string")
+            else:
+                lines = tstr.splitlines()
+                for lidx, part in enumerate(lines):
+                    c = scol if lidx == 0 else 0
+                    add_token(sline + lidx, c, len(part), "string")
+        elif ttype == tokenize.NUMBER:
+            add_token(sline, scol, len(tstr), "number")
+        elif ttype == tokenize.OP:
+            add_token(sline, scol, len(tstr), "operator")
+        elif ttype == tokenize.NAME:
+            next_is_lparen = (
+                idx + 1 < n_tokens
+                and all_tokens[idx + 1].type == tokenize.OP
+                and all_tokens[idx + 1].string == "("
+            )
+            if keyword.iskeyword(tstr) or tstr in SOFT_KEYWORDS:
+                if tstr in CONTROL_KEYWORDS:
+                    add_token(sline, scol, len(tstr), "kw_control")
+                else:
+                    add_token(sline, scol, len(tstr), "kw_decl")
+            elif prev_is_at:
+                add_token(sline, scol, len(tstr), "decorator")
+            elif prev_tok_string == "def":
+                add_token(sline, scol, len(tstr), "func")
+            elif prev_tok_string == "class":
+                add_token(sline, scol, len(tstr), "class")
+            elif tstr in ("self", "cls"):
+                add_token(sline, scol, len(tstr), "self")
+            elif tstr in BUILTIN_NAMES:
+                add_token(sline, scol, len(tstr), "builtin")
+            elif next_is_lparen:
+                add_token(sline, scol, len(tstr), "func_call")
+            else:
+                add_token(sline, scol, len(tstr), "variable")
+
+        if ttype not in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.COMMENT):
+            prev_is_at = (ttype == tokenize.OP and tstr == "@")
+            prev_tok_string = tstr
+
 except tokenize.TokenError as e:
     msg = e.args[0] if e.args else "Error léxico"
     pos = e.args[1] if len(e.args) > 1 and isinstance(e.args[1], tuple) else (1, 0)
@@ -92,13 +165,9 @@ if not lexical_failed:
 
 # 3. Análisis Semántico con ast.NodeVisitor
 if tree is not None:
-    BUILTIN_NAMES = set(dir(builtins)) | {"__name__", "__file__", "__doc__", "__package__"}
-
     class SemanticAnalyzer(ast.NodeVisitor):
         def __init__(self):
-            # Lista de diccionarios de ámbito: nombre -> {"line": int, "col": int, "used": bool, "kind": str}
             self.scopes = [{}]
-            # Funciones definidas para validar número de argumentos: nombre -> (min_args, max_args, has_vararg)
             self.functions = {}
             self.loop_depth = 0
             self.func_depth = 0
@@ -154,7 +223,6 @@ if tree is not None:
 
         def visit_FunctionDef(self, node):
             self.define(node.name, node, kind="func")
-            # Registrar aridad de la función
             pos_args = len(node.args.posonlyargs) + len(node.args.args)
             defaults = len(node.args.defaults)
             min_args = pos_args - defaults
@@ -331,12 +399,37 @@ if tree is not None:
 
     SemanticAnalyzer().visit(tree)
 
-print(json.dumps(diagnostics, ensure_ascii=False))
+print(json.dumps({"diagnostics": diagnostics, "tokens": syntax_tokens}, ensure_ascii=False))
 )PY";
+
+QString PythonAnalyzer::detectPythonInterpreter()
+{
+    QString path = QStandardPaths::findExecutable("python3");
+    if (path.isEmpty()) {
+        path = QStandardPaths::findExecutable("python");
+    }
+    return path;
+}
+
+QString PythonAnalyzer::pythonVersion(const QString &pythonPath)
+{
+    if (pythonPath.isEmpty()) return QString();
+    QProcess p;
+    p.start(pythonPath, QStringList() << "--version");
+    if (p.waitForFinished(1500)) {
+        QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+        if (out.isEmpty()) {
+            out = QString::fromUtf8(p.readAllStandardError()).trimmed();
+        }
+        return out;
+    }
+    return QString();
+}
 
 PythonAnalyzer::PythonAnalyzer(QObject *parent)
     : QObject(parent)
     , m_process(new QProcess(this))
+    , m_pythonPath(detectPythonInterpreter())
 {
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, &PythonAnalyzer::onProcessFinished);
@@ -350,8 +443,18 @@ PythonAnalyzer::~PythonAnalyzer()
     }
 }
 
+void PythonAnalyzer::setInterpreterPath(const QString &path)
+{
+    m_pythonPath = path;
+}
+
 void PythonAnalyzer::analyze(const QString &code)
 {
+    if (m_pythonPath.isEmpty()) {
+        emit analysisFinished({}, {});
+        return;
+    }
+
     if (m_process->state() != QProcess::NotRunning) {
         m_pendingCode = code;
         m_hasPending = true;
@@ -363,7 +466,7 @@ void PythonAnalyzer::analyze(const QString &code)
 void PythonAnalyzer::startAnalysis(const QString &code)
 {
     m_hasPending = false;
-    m_process->start("python3", QStringList() << "-c" << QString::fromUtf8(ANALYZER_PYTHON_SCRIPT));
+    m_process->start(m_pythonPath, QStringList() << "-c" << QString::fromUtf8(ANALYZER_PYTHON_SCRIPT));
     if (m_process->waitForStarted(1000)) {
         m_process->write(code.toUtf8());
         m_process->closeWriteChannel();
@@ -373,12 +476,15 @@ void PythonAnalyzer::startAnalysis(const QString &code)
 void PythonAnalyzer::onProcessFinished(int /*exitCode*/, QProcess::ExitStatus /*exitStatus*/)
 {
     QByteArray output = m_process->readAllStandardOutput();
-    QVector<Diagnostic> result;
+    QVector<Diagnostic> diagnostics;
+    QVector<SyntaxToken> tokens;
 
     QJsonDocument doc = QJsonDocument::fromJson(output);
-    if (doc.isArray()) {
-        const QJsonArray arr = doc.array();
-        for (const QJsonValue &val : arr) {
+    if (doc.isObject()) {
+        QJsonObject root = doc.object();
+
+        const QJsonArray diagArr = root.value("diagnostics").toArray();
+        for (const QJsonValue &val : diagArr) {
             if (!val.isObject()) continue;
             QJsonObject obj = val.toObject();
             Diagnostic d;
@@ -395,11 +501,39 @@ void PythonAnalyzer::onProcessFinished(int /*exitCode*/, QProcess::ExitStatus /*
             d.severity = (sev == "warning") ? Diagnostic::Severity::Warning : Diagnostic::Severity::Error;
 
             d.message = obj.value("message").toString();
-            result.append(d);
+            diagnostics.append(d);
+        }
+
+        const QJsonArray tokArr = root.value("tokens").toArray();
+        for (const QJsonValue &val : tokArr) {
+            if (!val.isObject()) continue;
+            QJsonObject obj = val.toObject();
+            SyntaxToken tok;
+            tok.line = obj.value("line").toInt(1);
+            tok.column = obj.value("col").toInt(1);
+            tok.length = obj.value("len").toInt(1);
+
+            QString t = obj.value("type").toString();
+            if (t == "kw_control") tok.type = SyntaxToken::Type::KeywordControl;
+            else if (t == "kw_decl") tok.type = SyntaxToken::Type::KeywordDecl;
+            else if (t == "builtin") tok.type = SyntaxToken::Type::Builtin;
+            else if (t == "string") tok.type = SyntaxToken::Type::String;
+            else if (t == "comment") tok.type = SyntaxToken::Type::Comment;
+            else if (t == "number") tok.type = SyntaxToken::Type::Number;
+            else if (t == "func") tok.type = SyntaxToken::Type::FunctionDef;
+            else if (t == "func_call") tok.type = SyntaxToken::Type::FunctionCall;
+            else if (t == "class") tok.type = SyntaxToken::Type::ClassDef;
+            else if (t == "decorator") tok.type = SyntaxToken::Type::Decorator;
+            else if (t == "self") tok.type = SyntaxToken::Type::Self;
+            else if (t == "variable") tok.type = SyntaxToken::Type::Variable;
+            else if (t == "operator") tok.type = SyntaxToken::Type::Operator;
+            else continue;
+
+            tokens.append(tok);
         }
     }
 
-    emit analysisFinished(result);
+    emit analysisFinished(diagnostics, tokens);
 
     if (m_hasPending) {
         QString nextCode = m_pendingCode;
@@ -414,7 +548,6 @@ QString PythonAnalyzer::formatRuntimeError(const QString &rawStderr)
         return QString();
     }
 
-    // Buscar la última línea y código del traceback
     QRegularExpression fileLineRe(R"(File \"([^\"]+)\", line (\d+)(?:, in ([^\n]+))?\n\s*([^\n]+))");
     QRegularExpressionMatchIterator it = fileLineRe.globalMatch(rawStderr);
     QString lastLineNum = "?";
@@ -428,7 +561,6 @@ QString PythonAnalyzer::formatRuntimeError(const QString &rawStderr)
         lastCodeLine = m.captured(4).trimmed();
     }
 
-    // Buscar el nombre de la excepción y su mensaje en la última línea no vacía
     QStringList lines = rawStderr.trimmed().split('\n');
     QString lastLine = lines.isEmpty() ? "" : lines.last().trimmed();
 
