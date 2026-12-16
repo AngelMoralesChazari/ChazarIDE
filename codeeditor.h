@@ -5,6 +5,8 @@
 #include <QVector>
 #include "pythonanalyzer.h"
 
+class PythonSyntaxHighlighter;
+
 class QPaintEvent;
 class QResizeEvent;
 class QSize;
@@ -29,6 +31,9 @@ public:
     void setDiagnostics(const QVector<Diagnostic> &diagnostics);
     const QVector<Diagnostic>& diagnostics() const { return m_diagnostics; }
 
+    void setHighlighter(PythonSyntaxHighlighter *highlighter) { m_highlighter = highlighter; }
+    PythonSyntaxHighlighter* highlighter() const { return m_highlighter; }
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -43,6 +48,7 @@ private:
     QWidget *lineNumberArea;
     QString m_filePath;
     QVector<Diagnostic> m_diagnostics;
+    PythonSyntaxHighlighter *m_highlighter = nullptr;
 };
 
 class LineNumberArea : public QWidget

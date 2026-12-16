@@ -11,9 +11,9 @@ TerminalWidget::TerminalWidget(QWidget *parent)
 
     setStyleSheet(
         "QPlainTextEdit {"
-        "   background-color: #181818;"
-        "   color: #e0e0e0;"
-        "   border: 1px solid #333333;"
+        "   background-color: #ffffff;"
+        "   color: #1e1e1e;"
+        "   border: 1px solid #d4d4d4;"
         "}"
     );
 

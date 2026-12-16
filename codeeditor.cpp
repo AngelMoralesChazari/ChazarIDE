@@ -25,14 +25,14 @@ CodeEditor::CodeEditor(QWidget *parent) : QPlainTextEdit(parent)
     // Tabulaciones de 4 espacios
     setTabStopDistance(fontMetrics().horizontalAdvance(' ') * 4);
 
-    // Estilo oscuro moderno tipo IDE
+    // Estilo claro moderno tipo IDE
     setStyleSheet(
         "QPlainTextEdit {"
-        "   background-color: #1e1e1e;"
-        "   color: #d4d4d4;"
+        "   background-color: #ffffff;"
+        "   color: #1e1e1e;"
         "   border: none;"
-        "   selection-background-color: #264f78;"
-        "   selection-color: #ffffff;"
+        "   selection-background-color: #add6ff;"
+        "   selection-color: #000000;"
         "}"
     );
 }
@@ -221,7 +221,7 @@ void CodeEditor::updateExtraSelections()
     // 1. Resaltado de la línea actual
     if (!isReadOnly()) {
         QTextEdit::ExtraSelection selection;
-        QColor lineColor = QColor(40, 44, 52);
+        QColor lineColor = QColor(240, 244, 248);
 
         selection.format.setBackground(lineColor);
         selection.format.setProperty(QTextFormat::FullWidthSelection, true);
@@ -267,7 +267,7 @@ void CodeEditor::updateExtraSelections()
 void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent *event)
 {
     QPainter painter(lineNumberArea);
-    painter.fillRect(event->rect(), QColor(30, 30, 30));
+    painter.fillRect(event->rect(), QColor(248, 248, 248));
 
     QTextBlock block = firstVisibleBlock();
     int blockNumber = block.blockNumber();
@@ -297,7 +297,7 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent *event)
             }
 
             QString number = QString::number(lineNum);
-            painter.setPen(hasError ? QColor(244, 120, 120) : QColor(120, 120, 120));
+            painter.setPen(hasError ? QColor(205, 49, 49) : QColor(120, 128, 138));
             painter.setFont(font());
             painter.drawText(0, top, lineNumberArea->width() - 5, fontMetrics().height(),
                              Qt::AlignRight, number);
