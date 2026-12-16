@@ -4,6 +4,9 @@
     <file>python.svg</file>
     <file>play.svg</file>
     <file>analyze.svg</file>
+    <file>new_file.svg</file>
+    <file>new_folder.svg</file>
+    <file>refresh.svg</file>
     <file alias="icon.svg">ChazarIDEV1.svg</file>
 </qresource>
 </RCC>
