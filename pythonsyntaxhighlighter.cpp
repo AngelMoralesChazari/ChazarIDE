@@ -1,135 +1,78 @@
 #include "pythonsyntaxhighlighter.h"
+#include <QTextBlock>
 
 PythonSyntaxHighlighter::PythonSyntaxHighlighter(QTextDocument *parent)
     : QSyntaxHighlighter(parent)
 {
-    HighlightingRule rule;
+    // Paleta estilo VS Code Light+ sobre fondo blanco
+    kwControlFormat.setForeground(QColor(175, 0, 219));   // Morado: return, if, for, import...
+    kwControlFormat.setFontWeight(QFont::Bold);
 
-    // Palabras clave de Python
-    keywordFormat.setForeground(QColor(86, 156, 214)); // Azul suave (VSCode style)
-    keywordFormat.setFontWeight(QFont::Bold);
-    const QString keywordPatterns[] = {
-        QStringLiteral("\\band\\b"), QStringLiteral("\\bas\\b"), QStringLiteral("\\bassert\\b"),
-        QStringLiteral("\\bbreak\\b"), QStringLiteral("\\bclass\\b"), QStringLiteral("\\bcontinue\\b"),
-        QStringLiteral("\\bdef\\b"), QStringLiteral("\\bdel\\b"), QStringLiteral("\\belif\\b"),
-        QStringLiteral("\\belse\\b"), QStringLiteral("\\bexcept\\b"), QStringLiteral("\\bfinally\\b"),
-        QStringLiteral("\\bfor\\b"), QStringLiteral("\\bfrom\\b"), QStringLiteral("\\bglobal\\b"),
-        QStringLiteral("\\bif\\b"), QStringLiteral("\\bimport\\b"), QStringLiteral("\\bin\\b"),
-        QStringLiteral("\\bis\\b"), QStringLiteral("\\blambda\\b"), QStringLiteral("\\bnonlocal\\b"),
-        QStringLiteral("\\bnot\\b"), QStringLiteral("\\bor\\b"), QStringLiteral("\\bpass\\b"),
-        QStringLiteral("\\braise\\b"), QStringLiteral("\\breturn\\b"), QStringLiteral("\\btry\\b"),
-        QStringLiteral("\\bwhile\\b"), QStringLiteral("\\bwith\\b"), QStringLiteral("\\byield\\b"),
-        QStringLiteral("\\bmatch\\b"), QStringLiteral("\\bcase\\b"), QStringLiteral("\\basync\\b"),
-        QStringLiteral("\\bawait\\b")
-    };
-    for (const QString &pattern : keywordPatterns) {
-        rule.pattern = QRegularExpression(pattern);
-        rule.format = keywordFormat;
-        highlightingRules.append(rule);
-    }
+    kwDeclFormat.setForeground(QColor(0, 0, 255));      // Azul: def, class, True, False, None...
+    kwDeclFormat.setFontWeight(QFont::Bold);
 
-    // Builtins y booleanos/None
-    builtinFormat.setForeground(QColor(78, 201, 176)); // Turquesa
-    const QString builtinPatterns[] = {
-        QStringLiteral("\\bTrue\\b"), QStringLiteral("\\bFalse\\b"), QStringLiteral("\\bNone\\b"),
-        QStringLiteral("\\bprint\\b"), QStringLiteral("\\blen\\b"), QStringLiteral("\\brange\\b"),
-        QStringLiteral("\\bint\\b"), QStringLiteral("\\bstr\\b"), QStringLiteral("\\bfloat\\b"),
-        QStringLiteral("\\blist\\b"), QStringLiteral("\\bdict\\b"), QStringLiteral("\\bset\\b"),
-        QStringLiteral("\\btuple\\b"), QStringLiteral("\\bbool\\b"), QStringLiteral("\\btype\\b"),
-        QStringLiteral("\\binput\\b"), QStringLiteral("\\bopen\\b"), QStringLiteral("\\bsuper\\b"),
-        QStringLiteral("\\benumerate\\b"), QStringLiteral("\\bzip\\b"), QStringLiteral("\\bmap\\b"),
-        QStringLiteral("\\bfilter\\b"), QStringLiteral("\\bsorted\\b"), QStringLiteral("\\bisinstance\\b")
-    };
-    for (const QString &pattern : builtinPatterns) {
-        rule.pattern = QRegularExpression(pattern);
-        rule.format = builtinFormat;
-        highlightingRules.append(rule);
-    }
+    builtinFormat.setForeground(QColor(38, 127, 153));  // Turquesa: print, len, range...
 
-    // self / cls
-    selfFormat.setForeground(QColor(156, 220, 254)); // Celeste claro
+    selfFormat.setForeground(QColor(0, 0, 255));        // Azul cursiva: self, cls
     selfFormat.setFontItalic(true);
-    rule.pattern = QRegularExpression(QStringLiteral("\\b(self|cls)\\b"));
-    rule.format = selfFormat;
-    highlightingRules.append(rule);
 
-    // Decoradores (@decorator)
-    decoratorFormat.setForeground(QColor(220, 220, 170)); // Amarillo suave
-    rule.pattern = QRegularExpression(QStringLiteral("@[A-Za-z0-9_]+"));
-    rule.format = decoratorFormat;
-    highlightingRules.append(rule);
+    decoratorFormat.setForeground(QColor(121, 94, 38)); // Dorado oscuro: @decorador
 
-    // Funciones: def nombre_funcion(...)
-    functionFormat.setForeground(QColor(220, 220, 170)); // Amarillo suave
-    rule.pattern = QRegularExpression(QStringLiteral("\\bdef\\s+([A-Za-z_][A-Za-z0-9_]*)"));
-    rule.format = functionFormat;
-    highlightingRules.append(rule);
+    functionFormat.setForeground(QColor(121, 94, 38));  // Dorado oscuro: def suma y suma()
 
-    // Clases: class NombreClase(...)
-    classFormat.setForeground(QColor(78, 201, 176));
+    classFormat.setForeground(QColor(38, 127, 153));    // Turquesa negrita: class Nombre
     classFormat.setFontWeight(QFont::Bold);
-    rule.pattern = QRegularExpression(QStringLiteral("\\bclass\\s+([A-Za-z_][A-Za-z0-9_]*)"));
-    rule.format = classFormat;
-    highlightingRules.append(rule);
 
-    // Números
-    numberFormat.setForeground(QColor(181, 206, 168)); // Verde menta
-    rule.pattern = QRegularExpression(QStringLiteral("\\b[0-9]+(\\.[0-9]+)?\\b"));
-    rule.format = numberFormat;
-    highlightingRules.append(rule);
+    variableFormat.setForeground(QColor(0, 16, 128));   // Azul marino: variables y parámetros
 
-    // Cadenas simples de comillas dobles y simples
-    quotationFormat.setForeground(QColor(214, 157, 133)); // Naranja/rojo claro
-    rule.pattern = QRegularExpression(QStringLiteral("\".*?\""));
-    rule.format = quotationFormat;
-    highlightingRules.append(rule);
+    operatorFormat.setForeground(QColor(92, 99, 112));  // Gris pizarra: =, +, (, ), :
 
-    rule.pattern = QRegularExpression(QStringLiteral("'.*?'"));
-    rule.format = quotationFormat;
-    highlightingRules.append(rule);
+    numberFormat.setForeground(QColor(9, 134, 88));     // Verde esmeralda: números
 
-    // Comentarios de una sola línea (#)
-    singleLineCommentFormat.setForeground(QColor(106, 153, 85)); // Verde comentario
-    singleLineCommentFormat.setFontItalic(true);
-    rule.pattern = QRegularExpression(QStringLiteral("#[^\n]*"));
-    rule.format = singleLineCommentFormat;
-    highlightingRules.append(rule);
+    stringFormat.setForeground(QColor(163, 21, 21));    // Rojo oscuro: cadenas
 
-    // Comentarios o docstrings multilínea (""" o ''')
-    multiLineCommentFormat.setForeground(QColor(214, 157, 133));
-    multiLineCommentFormat.setFontItalic(true);
-    commentStartExpression = QRegularExpression(QStringLiteral("(\"\"\"|''')"));
-    commentEndExpression = QRegularExpression(QStringLiteral("(\"\"\"|''')"));
+    commentFormat.setForeground(QColor(0, 128, 0));     // Verde: comentarios
+    commentFormat.setFontItalic(true);
+}
+
+void PythonSyntaxHighlighter::setTokens(const QVector<SyntaxToken> &tokens)
+{
+    m_tokensByLine.clear();
+    for (const SyntaxToken &tok : tokens) {
+        m_tokensByLine[tok.line].append(tok);
+    }
+    rehighlight();
+}
+
+QTextCharFormat PythonSyntaxHighlighter::formatForType(SyntaxToken::Type type) const
+{
+    switch (type) {
+    case SyntaxToken::Type::KeywordControl: return kwControlFormat;
+    case SyntaxToken::Type::KeywordDecl:    return kwDeclFormat;
+    case SyntaxToken::Type::Builtin:        return builtinFormat;
+    case SyntaxToken::Type::String:         return stringFormat;
+    case SyntaxToken::Type::Comment:        return commentFormat;
+    case SyntaxToken::Type::Number:         return numberFormat;
+    case SyntaxToken::Type::FunctionDef:
+    case SyntaxToken::Type::FunctionCall:   return functionFormat;
+    case SyntaxToken::Type::ClassDef:       return classFormat;
+    case SyntaxToken::Type::Decorator:      return decoratorFormat;
+    case SyntaxToken::Type::Self:           return selfFormat;
+    case SyntaxToken::Type::Variable:       return variableFormat;
+    case SyntaxToken::Type::Operator:       return operatorFormat;
+    }
+    return QTextCharFormat();
 }
 
 void PythonSyntaxHighlighter::highlightBlock(const QString &text)
 {
-    for (const HighlightingRule &rule : highlightingRules) {
-        QRegularExpressionMatchIterator matchIterator = rule.pattern.globalMatch(text);
-        while (matchIterator.hasNext()) {
-            QRegularExpressionMatch match = matchIterator.next();
-            setFormat(match.capturedStart(), match.capturedLength(), rule.format);
+    int lineNumber = currentBlock().blockNumber() + 1;
+    const QVector<SyntaxToken> lineTokens = m_tokensByLine.value(lineNumber);
+    for (const SyntaxToken &tok : lineTokens) {
+        int start = tok.column - 1;
+        if (start >= 0 && start < text.length()) {
+            int len = qMin(tok.length, text.length() - start);
+            setFormat(start, len, formatForType(tok.type));
         }
-    }
-
-    setCurrentBlockState(0);
-
-    int startIndex = 0;
-    if (previousBlockState() != 1) {
-        startIndex = text.indexOf(commentStartExpression);
-    }
-
-    while (startIndex >= 0) {
-        QRegularExpressionMatch endMatch;
-        int endIndex = text.indexOf(commentEndExpression, startIndex + 3, &endMatch);
-        int commentLength;
-        if (endIndex == -1) {
-            setCurrentBlockState(1);
-            commentLength = text.length() - startIndex;
-        } else {
-            commentLength = endIndex - startIndex + endMatch.capturedLength();
-        }
-        setFormat(startIndex, commentLength, multiLineCommentFormat);
-        startIndex = text.indexOf(commentStartExpression, startIndex + commentLength);
     }
 }

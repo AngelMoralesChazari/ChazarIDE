@@ -3,8 +3,9 @@
 
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
-#include <QRegularExpression>
+#include <QHash>
 #include <QVector>
+#include "pythonanalyzer.h"
 
 class PythonSyntaxHighlighter : public QSyntaxHighlighter
 {
@@ -13,30 +14,28 @@ class PythonSyntaxHighlighter : public QSyntaxHighlighter
 public:
     explicit PythonSyntaxHighlighter(QTextDocument *parent = nullptr);
 
+    void setTokens(const QVector<SyntaxToken> &tokens);
+
 protected:
     void highlightBlock(const QString &text) override;
 
 private:
-    struct HighlightingRule
-    {
-        QRegularExpression pattern;
-        QTextCharFormat format;
-    };
-    QVector<HighlightingRule> highlightingRules;
+    QTextCharFormat formatForType(SyntaxToken::Type type) const;
 
-    QRegularExpression commentStartExpression;
-    QRegularExpression commentEndExpression;
+    QHash<int, QVector<SyntaxToken>> m_tokensByLine;
 
-    QTextCharFormat keywordFormat;
+    QTextCharFormat kwControlFormat;
+    QTextCharFormat kwDeclFormat;
     QTextCharFormat builtinFormat;
     QTextCharFormat classFormat;
-    QTextCharFormat singleLineCommentFormat;
-    QTextCharFormat multiLineCommentFormat;
-    QTextCharFormat quotationFormat;
+    QTextCharFormat commentFormat;
+    QTextCharFormat stringFormat;
     QTextCharFormat functionFormat;
     QTextCharFormat numberFormat;
     QTextCharFormat decoratorFormat;
     QTextCharFormat selfFormat;
+    QTextCharFormat variableFormat;
+    QTextCharFormat operatorFormat;
 };
 
 #endif // PYTHONSYNTAXHIGHLIGHTER_H
