@@ -23,6 +23,8 @@ add_executable(ChazarIDE
     codeeditor.cpp
     terminalwidget.h
     terminalwidget.cpp
+    settingsdialog.h
+    settingsdialog.cpp
     resources/resources.qrc
 )
 

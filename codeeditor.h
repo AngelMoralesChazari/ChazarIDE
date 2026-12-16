@@ -34,6 +34,9 @@ public:
     void setHighlighter(PythonSyntaxHighlighter *highlighter) { m_highlighter = highlighter; }
     PythonSyntaxHighlighter* highlighter() const { return m_highlighter; }
 
+    void applySettings(const QFont &font, int tabSpaces, bool autoClosePairs);
+    void toggleComment();
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -49,6 +52,8 @@ private:
     QString m_filePath;
     QVector<Diagnostic> m_diagnostics;
     PythonSyntaxHighlighter *m_highlighter = nullptr;
+    int m_tabSpaces = 4;
+    bool m_autoClosePairs = true;
 };
 
 class LineNumberArea : public QWidget

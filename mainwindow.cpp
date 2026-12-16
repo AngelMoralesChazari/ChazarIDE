@@ -37,6 +37,8 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle("ChazarIDE");
     setWindowIcon(QIcon(":/ChazarIDEV1.svg"));
 
+    m_settings = EditorSettings::load();
+
     // Detectar intérprete de Python del sistema
     m_pythonInterpreter = PythonAnalyzer::detectPythonInterpreter();
     if (!m_pythonInterpreter.isEmpty()) {
@@ -93,7 +95,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->treeView, &QTreeView::customContextMenuRequested, this, &MainWindow::onTreeViewContextMenu);
 
     // Construir panel lateral del Explorador estilo VS Code en tema claro
-    QWidget *explorerPanel = new QWidget(this);
+    explorerPanel = new QWidget(this);
     explorerPanel->setMaximumWidth(280);
     explorerPanel->setStyleSheet("background-color: #f3f3f3; color: #333333;");
     QVBoxLayout *explorerLayout = new QVBoxLayout(explorerPanel);
@@ -277,6 +279,9 @@ MainWindow::MainWindow(QWidget *parent)
     ui->splitter_2->setSizes({240, 760});
     ui->splitter->setSizes({440, 160});
 
+    // Configurar menús completos (Archivo, Editar, Ver, Ejecutar, Ayuda)
+    setupMenus();
+
     // Iniciar sin ninguna pestaña de archivo abierta (como VS Code)
     editorStack->setCurrentIndex(0);
 
@@ -337,6 +342,7 @@ CodeEditor* MainWindow::createNewEditor(const QString &title, const QString &fil
 {
     CodeEditor *editor = new CodeEditor(this);
     editor->setCurrentFilePath(filePath);
+    editor->applySettings(m_settings.toFont(), m_settings.tabSpaces, m_settings.autoClosePairs);
 
     if (isPythonFile(filePath.isEmpty() ? title : filePath)) {
         editor->setHighlighter(new PythonSyntaxHighlighter(editor->document()));
@@ -474,6 +480,161 @@ void MainWindow::openFolderDialog()
         explorerStack->setCurrentIndex(1);
         ui->statusbar->showMessage("Carpeta abierta: " + dir, 3000);
     }
+}
+
+void MainWindow::closeFolder()
+{
+    ui->treeView->setModel(nullptr);
+    currentWorkspacePath = QDir::homePath();
+    explorerStack->setCurrentIndex(0);
+    ui->statusbar->showMessage("Carpeta cerrada.", 2000);
+}
+
+void MainWindow::saveAllFiles()
+{
+    int savedCount = 0;
+    for (int i = 0; i < ui->tabWidget->count(); ++i) {
+        CodeEditor *ed = qobject_cast<CodeEditor*>(ui->tabWidget->widget(i));
+        if (ed && !ed->currentFilePath().isEmpty()) {
+            if (saveEditorFile(ed, ed->currentFilePath())) {
+                ++savedCount;
+            }
+        }
+    }
+    ui->statusbar->showMessage(QString("%1 archivo(s) guardado(s).").arg(savedCount), 2000);
+}
+
+void MainWindow::applySettingsToAllEditors()
+{
+    for (int i = 0; i < ui->tabWidget->count(); ++i) {
+        CodeEditor *ed = qobject_cast<CodeEditor*>(ui->tabWidget->widget(i));
+        if (ed) {
+            ed->applySettings(m_settings.toFont(), m_settings.tabSpaces, m_settings.autoClosePairs);
+        }
+    }
+}
+
+void MainWindow::openSettingsDialog()
+{
+    SettingsDialog dlg(m_settings, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        m_settings = dlg.selectedSettings();
+        m_settings.save();
+        applySettingsToAllEditors();
+        ui->statusbar->showMessage("Configuración aplicada y guardada.", 2500);
+    }
+}
+
+void MainWindow::adjustFontSize(int delta, bool reset)
+{
+    m_settings.fontSize = reset ? 11 : qBound(8, m_settings.fontSize + delta, 32);
+    m_settings.save();
+    applySettingsToAllEditors();
+    ui->statusbar->showMessage(QString("Tamaño de letra: %1 pt").arg(m_settings.fontSize), 1500);
+}
+
+void MainWindow::findInCurrentEditor()
+{
+    CodeEditor *editor = currentEditor();
+    if (!editor) return;
+
+    bool ok = false;
+    QString query = QInputDialog::getText(this, "Buscar en archivo", "Texto a buscar:", QLineEdit::Normal, "", &ok);
+    if (!ok || query.isEmpty()) return;
+
+    if (!editor->find(query)) {
+        // Si llegó al final, buscar desde el principio
+        QTextCursor c = editor->textCursor();
+        c.movePosition(QTextCursor::Start);
+        editor->setTextCursor(c);
+        if (!editor->find(query)) {
+            ui->statusbar->showMessage(QString("No se encontró '%1'.").arg(query), 2500);
+        }
+    }
+}
+
+void MainWindow::setupMenus()
+{
+    // Completar menú Archivo
+    QAction *closeFolderAct = new QAction("Cerrar carpeta", this);
+    connect(closeFolderAct, &QAction::triggered, this, &MainWindow::closeFolder);
+    ui->menu_Archivo->insertAction(ui->action_Guardar, closeFolderAct);
+    ui->menu_Archivo->insertSeparator(ui->action_Guardar);
+
+    QAction *saveAllAct = new QAction("Guardar todo", this);
+    saveAllAct->setShortcut(QKeySequence("Ctrl+Alt+S"));
+    connect(saveAllAct, &QAction::triggered, this, &MainWindow::saveAllFiles);
+    ui->menu_Archivo->insertAction(ui->action_Salir_2, saveAllAct);
+
+    ui->menu_Archivo->insertSeparator(ui->action_Salir_2);
+    QAction *settingsAct = new QAction("Configuración...", this);
+    settingsAct->setShortcut(QKeySequence("Ctrl+,"));
+    connect(settingsAct, &QAction::triggered, this, &MainWindow::openSettingsDialog);
+    ui->menu_Archivo->insertAction(ui->action_Salir_2, settingsAct);
+    ui->menu_Archivo->insertSeparator(ui->action_Salir_2);
+
+    // Menú Editar
+    QMenu *menuEditar = new QMenu("&Editar", this);
+    QAction *undoAct = menuEditar->addAction("Deshacer", QKeySequence::Undo, [this]() { if (auto *e = currentEditor()) e->undo(); });
+    QAction *redoAct = menuEditar->addAction("Rehacer", QKeySequence::Redo, [this]() { if (auto *e = currentEditor()) e->redo(); });
+    Q_UNUSED(undoAct);
+    Q_UNUSED(redoAct);
+    menuEditar->addSeparator();
+    menuEditar->addAction("Cortar", QKeySequence::Cut, [this]() { if (auto *e = currentEditor()) e->cut(); });
+    menuEditar->addAction("Copiar", QKeySequence::Copy, [this]() { if (auto *e = currentEditor()) e->copy(); });
+    menuEditar->addAction("Pegar", QKeySequence::Paste, [this]() { if (auto *e = currentEditor()) e->paste(); });
+    menuEditar->addAction("Seleccionar todo", QKeySequence::SelectAll, [this]() { if (auto *e = currentEditor()) e->selectAll(); });
+    menuEditar->addSeparator();
+    menuEditar->addAction("Buscar en archivo...", QKeySequence::Find, this, &MainWindow::findInCurrentEditor);
+    menuEditar->addAction("Comentar / Descomentar línea", QKeySequence("Ctrl+/"), [this]() {
+        if (auto *e = currentEditor()) e->toggleComment();
+    });
+
+    // Menú Ver
+    QMenu *menuVer = new QMenu("&Ver", this);
+    QAction *toggleExplorerAct = menuVer->addAction("Mostrar / Ocultar Explorador", QKeySequence("Ctrl+B"), [this]() {
+        explorerPanel->setVisible(!explorerPanel->isVisible());
+    });
+    toggleExplorerAct->setCheckable(true);
+    toggleExplorerAct->setChecked(true);
+
+    QAction *toggleTermAct = menuVer->addAction("Mostrar / Ocultar Terminal", QKeySequence("Ctrl+J"), [this]() {
+        terminal->setVisible(!terminal->isVisible());
+    });
+    toggleTermAct->setCheckable(true);
+    toggleTermAct->setChecked(true);
+
+    menuVer->addSeparator();
+    menuVer->addAction("Aumentar tamaño de letra", QKeySequence("Ctrl++"), [this]() { adjustFontSize(1); });
+    menuVer->addAction("Reducir tamaño de letra", QKeySequence("Ctrl+-"), [this]() { adjustFontSize(-1); });
+    menuVer->addAction("Restablecer tamaño de letra", QKeySequence("Ctrl+0"), [this]() { adjustFontSize(0, true); });
+
+    // Agregar Editar y Ver antes de Ejecutar
+    ui->menubar->insertMenu(ui->menu_Ejecutar->menuAction(), menuEditar);
+    ui->menubar->insertMenu(ui->menu_Ejecutar->menuAction(), menuVer);
+
+    // Completar menú Ejecutar
+    ui->menu_Ejecutar->addSeparator();
+    ui->menu_Ejecutar->addAction("Limpiar terminal", QKeySequence("Ctrl+L"), [this]() {
+        terminal->clearTerminal();
+    });
+
+    // Menú Ayuda
+    QMenu *menuAyuda = new QMenu("A&yuda", this);
+    menuAyuda->addAction("Acerca de ChazarIDE", [this]() {
+        QString pyInfo = m_pythonInterpreter.isEmpty()
+            ? "No detectado"
+            : QString("%1 (%2)").arg(m_pythonVersion, m_pythonInterpreter);
+        QMessageBox::about(
+            this,
+            "Acerca de ChazarIDE",
+            QString("<h3>ChazarIDE v0.1.0-beta</h3>"
+                    "<p>Desarrollado por <b>AB Software Group</b></p>"
+                    "<p>IDE ligero en C++/Qt6 con análisis léxico, sintáctico y semántico para Python.</p>"
+                    "<p><b>Intérprete Python:</b> %1</p>").arg(pyInfo)
+        );
+    });
+    ui->menubar->addMenu(menuAyuda);
 }
 
 void MainWindow::refreshExplorer()

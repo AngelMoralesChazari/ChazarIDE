@@ -37,6 +37,56 @@ CodeEditor::CodeEditor(QWidget *parent) : QPlainTextEdit(parent)
     );
 }
 
+void CodeEditor::applySettings(const QFont &font, int tabSpaces, bool autoClosePairs)
+{
+    m_tabSpaces = qBound(2, tabSpaces, 8);
+    m_autoClosePairs = autoClosePairs;
+    setFont(font);
+    setTabStopDistance(fontMetrics().horizontalAdvance(' ') * m_tabSpaces);
+    updateLineNumberAreaWidth(0);
+    lineNumberArea->update();
+}
+
+void CodeEditor::toggleComment()
+{
+    QTextCursor cursor = textCursor();
+    int startPos = cursor.selectionStart();
+    int endPos = cursor.selectionEnd();
+
+    QTextBlock startBlock = document()->findBlock(startPos);
+    QTextBlock endBlock = document()->findBlock(endPos);
+    if (endPos > startPos && endBlock.position() == endPos && endBlock != startBlock) {
+        endBlock = endBlock.previous();
+    }
+
+    cursor.beginEditBlock();
+    QTextBlock block = startBlock;
+    while (block.isValid()) {
+        QString text = block.text();
+        QTextCursor lineCursor(block);
+        int firstNonSpace = 0;
+        while (firstNonSpace < text.length() && text.at(firstNonSpace).isSpace()) {
+            ++firstNonSpace;
+        }
+
+        if (text.mid(firstNonSpace).startsWith("# ")) {
+            lineCursor.setPosition(block.position() + firstNonSpace);
+            lineCursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 2);
+            lineCursor.removeSelectedText();
+        } else if (text.mid(firstNonSpace).startsWith("#")) {
+            lineCursor.setPosition(block.position() + firstNonSpace);
+            lineCursor.deleteChar();
+        } else if (!text.trimmed().isEmpty()) {
+            lineCursor.setPosition(block.position() + firstNonSpace);
+            lineCursor.insertText("# ");
+        }
+
+        if (block == endBlock) break;
+        block = block.next();
+    }
+    cursor.endEditBlock();
+}
+
 void CodeEditor::setDiagnostics(const QVector<Diagnostic> &diagnostics)
 {
     m_diagnostics = diagnostics;
@@ -92,14 +142,14 @@ void CodeEditor::keyPressEvent(QKeyEvent *event)
     };
     static const QString closingChars = ")]}\"'";
 
-    // Convertir Tab en 4 espacios
+    // Convertir Tab en espacios configurados
     if (event->key() == Qt::Key_Tab && !(event->modifiers() & Qt::ControlModifier)) {
-        insertPlainText("    ");
+        insertPlainText(QString(m_tabSpaces, ' '));
         return;
     }
 
     // Borrado inteligente de pares vacíos: () [] {} "" ''
-    if (event->key() == Qt::Key_Backspace && !textCursor().hasSelection()) {
+    if (m_autoClosePairs && event->key() == Qt::Key_Backspace && !textCursor().hasSelection()) {
         QTextCursor cursor = textCursor();
         int posInBlock = cursor.positionInBlock();
         QString blockText = cursor.block().text();
@@ -118,7 +168,7 @@ void CodeEditor::keyPressEvent(QKeyEvent *event)
 
     // Autocierre de paréntesis, corchetes, llaves y comillas
     QString text = event->text();
-    if (text.length() == 1) {
+    if (m_autoClosePairs && text.length() == 1) {
         QChar ch = text.at(0);
         QTextCursor cursor = textCursor();
 

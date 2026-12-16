@@ -11,6 +11,7 @@
 #include "codeeditor.h"
 #include "pythonanalyzer.h"
 #include "terminalwidget.h"
+#include "settingsdialog.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -42,6 +43,11 @@ private slots:
     void on_action_Compilar_y_Ejecutar_triggered();
 
     void openFolderDialog();
+    void closeFolder();
+    void saveAllFiles();
+    void openSettingsDialog();
+    void findInCurrentEditor();
+    void adjustFontSize(int delta, bool reset = false);
     void refreshExplorer();
     void createNewFileInDir(const QString &dirPath);
     void createNewFolderInDir(const QString &dirPath);
@@ -60,6 +66,8 @@ private slots:
 private:
     CodeEditor* currentEditor() const;
     CodeEditor* createNewEditor(const QString &title = "Sin título.py", const QString &filePath = "");
+    void applySettingsToAllEditors();
+    void setupMenus();
     void openFileInTab(const QString &filePath);
     bool saveEditorFile(CodeEditor *editor, const QString &filePath);
     void updateTabAppearance(CodeEditor *editor);
@@ -68,8 +76,10 @@ private:
 
     Ui::MainWindow *ui;
     TerminalWidget *terminal;
+    QWidget *explorerPanel;
     QStackedWidget *explorerStack;
     QStackedWidget *editorStack;
+    EditorSettings m_settings;
     QFileSystemModel *fileModel;
     ChazarFileIconProvider *iconProvider;
     QProcess *runProcess;
