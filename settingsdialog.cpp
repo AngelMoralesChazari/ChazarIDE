@@ -6,6 +6,10 @@
 #include <QFontComboBox>
 #include <QSpinBox>
 #include <QCheckBox>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QHBoxLayout>
+#include <QFileDialog>
 
 EditorSettings EditorSettings::load()
 {
@@ -15,6 +19,7 @@ EditorSettings EditorSettings::load()
     cfg.fontSize = s.value("editor/fontSize", 11).toInt();
     cfg.tabSpaces = s.value("editor/tabSpaces", 4).toInt();
     cfg.autoClosePairs = s.value("editor/autoClosePairs", true).toBool();
+    cfg.customPythonPath = s.value("python/interpreterPath", "").toString();
     return cfg;
 }
 
@@ -25,6 +30,7 @@ void EditorSettings::save() const
     s.setValue("editor/fontSize", fontSize);
     s.setValue("editor/tabSpaces", tabSpaces);
     s.setValue("editor/autoClosePairs", autoClosePairs);
+    s.setValue("python/interpreterPath", customPythonPath);
 }
 
 QFont EditorSettings::toFont() const
@@ -60,10 +66,25 @@ SettingsDialog::SettingsDialog(const EditorSettings &current, QWidget *parent)
     m_autoCloseCheck = new QCheckBox("Autocerrar paréntesis, corchetes y comillas", this);
     m_autoCloseCheck->setChecked(current.autoClosePairs);
 
+    m_pythonPathEdit = new QLineEdit(current.customPythonPath, this);
+    m_pythonPathEdit->setPlaceholderText("Detección automática del sistema");
+    QPushButton *browseBtn = new QPushButton("Examinar...", this);
+    connect(browseBtn, &QPushButton::clicked, this, [this]() {
+        QString path = QFileDialog::getOpenFileName(this, "Seleccionar intérprete de Python");
+        if (!path.isEmpty()) {
+            m_pythonPathEdit->setText(path);
+        }
+    });
+    QHBoxLayout *pyRow = new QHBoxLayout();
+    pyRow->setContentsMargins(0, 0, 0, 0);
+    pyRow->addWidget(m_pythonPathEdit);
+    pyRow->addWidget(browseBtn);
+
     form->addRow("Tipografía:", m_fontCombo);
     form->addRow("Tamaño de letra:", m_fontSizeSpin);
     form->addRow("Tabulación:", m_tabSpacesSpin);
     form->addRow("", m_autoCloseCheck);
+    form->addRow("Intérprete Python:", pyRow);
 
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -80,5 +101,6 @@ EditorSettings SettingsDialog::selectedSettings() const
     cfg.fontSize = m_fontSizeSpin->value();
     cfg.tabSpaces = m_tabSpacesSpin->value();
     cfg.autoClosePairs = m_autoCloseCheck->isChecked();
+    cfg.customPythonPath = m_pythonPathEdit->text().trimmed();
     return cfg;
 }

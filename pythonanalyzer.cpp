@@ -4,6 +4,9 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QDir>
+#include <QFileInfo>
+#include <QProcessEnvironment>
 
 static const char *ANALYZER_PYTHON_SCRIPT = R"PY(
 import sys
@@ -402,13 +405,83 @@ if tree is not None:
 print(json.dumps({"diagnostics": diagnostics, "tokens": syntax_tokens}, ensure_ascii=False))
 )PY";
 
+static bool isRealPythonExecutable(const QString &exePath)
+{
+    if (exePath.isEmpty()) return false;
+#ifdef Q_OS_WIN
+    // Ignorar el acceso directo falso de Microsoft Store en Windows 10/11
+    if (exePath.contains("WindowsApps", Qt::CaseInsensitive)) {
+        return false;
+    }
+#endif
+    QProcess p;
+    p.start(exePath, QStringList() << "-c" << "import sys; print(sys.version_info[0])");
+    if (!p.waitForFinished(1500)) {
+        return false;
+    }
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+        return false;
+    }
+    QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    return out == "3" || out == "2";
+}
+
 QString PythonAnalyzer::detectPythonInterpreter()
 {
-    QString path = QStandardPaths::findExecutable("python3");
-    if (path.isEmpty()) {
-        path = QStandardPaths::findExecutable("python");
+    // 1. Buscar en PATH (ignorando el stub de Microsoft Store en Windows)
+    const QStringList pathCandidates = {
+        QStandardPaths::findExecutable("python3"),
+        QStandardPaths::findExecutable("python")
+    };
+    for (const QString &candidate : pathCandidates) {
+        if (isRealPythonExecutable(candidate)) {
+            return candidate;
+        }
     }
-    return path;
+
+#ifdef Q_OS_WIN
+    // 2. Usar el lanzador oficial 'py.exe' de Windows para obtener la ruta real de python.exe
+    QString pyLauncher = QStandardPaths::findExecutable("py");
+    if (!pyLauncher.isEmpty()) {
+        QProcess p;
+        p.start(pyLauncher, QStringList() << "-3" << "-c" << "import sys; print(sys.executable)");
+        if (p.waitForFinished(1500) && p.exitCode() == 0) {
+            QString resolved = QString::fromLocal8Bit(p.readAllStandardOutput()).trimmed();
+            if (isRealPythonExecutable(resolved)) {
+                return resolved;
+            }
+        }
+    }
+
+    // 3. Buscar en carpetas típicas de instalación de Python en Windows
+    QString localAppData = qEnvironmentVariable("LOCALAPPDATA");
+    QString programFiles = qEnvironmentVariable("ProgramFiles");
+    QString userProfile = QDir::homePath();
+
+    QStringList searchRoots;
+    if (!localAppData.isEmpty()) {
+        searchRoots << localAppData + "/Programs/Python";
+    }
+    if (!programFiles.isEmpty()) {
+        searchRoots << programFiles;
+    }
+    searchRoots << "C:/" << userProfile;
+
+    for (const QString &root : searchRoots) {
+        QDir dir(root);
+        if (!dir.exists()) continue;
+        const QStringList subdirs = dir.entryList(QStringList() << "Python*" << "anaconda*" << "miniconda*",
+                                                  QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+        for (const QString &sub : subdirs) {
+            QString exe = dir.filePath(sub + "/python.exe");
+            if (QFileInfo::exists(exe) && isRealPythonExecutable(exe)) {
+                return exe;
+            }
+        }
+    }
+#endif
+
+    return QString();
 }
 
 QString PythonAnalyzer::pythonVersion(const QString &pythonPath)
@@ -466,6 +539,10 @@ void PythonAnalyzer::analyze(const QString &code)
 void PythonAnalyzer::startAnalysis(const QString &code)
 {
     m_hasPending = false;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("PYTHONIOENCODING", "utf-8");
+    env.insert("PYTHONUTF8", "1");
+    m_process->setProcessEnvironment(env);
     m_process->start(m_pythonPath, QStringList() << "-c" << QString::fromUtf8(ANALYZER_PYTHON_SCRIPT));
     if (m_process->waitForStarted(1000)) {
         m_process->write(code.toUtf8());

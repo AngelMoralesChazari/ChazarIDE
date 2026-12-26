@@ -13,6 +13,8 @@
 #include "terminalwidget.h"
 #include "settingsdialog.h"
 
+class QLabel;
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
@@ -67,6 +69,7 @@ private:
     CodeEditor* currentEditor() const;
     CodeEditor* createNewEditor(const QString &title = "Sin título.py", const QString &filePath = "");
     void applySettingsToAllEditors();
+    void refreshInterpreterInfo();
     void setupMenus();
     void openFileInTab(const QString &filePath);
     bool saveEditorFile(CodeEditor *editor, const QString &filePath);
@@ -79,6 +82,7 @@ private:
     QWidget *explorerPanel;
     QStackedWidget *explorerStack;
     QStackedWidget *editorStack;
+    QLabel *interpStatusLabel;
     EditorSettings m_settings;
     QFileSystemModel *fileModel;
     ChazarFileIconProvider *iconProvider;

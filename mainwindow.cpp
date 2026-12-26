@@ -17,6 +17,7 @@
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSettings>
 
 QIcon ChazarFileIconProvider::icon(const QFileInfo &info) const
 {
@@ -39,12 +40,11 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_settings = EditorSettings::load();
 
-    // Detectar intérprete de Python del sistema
-    m_pythonInterpreter = PythonAnalyzer::detectPythonInterpreter();
-    if (!m_pythonInterpreter.isEmpty()) {
-        analyzer->setInterpreterPath(m_pythonInterpreter);
-        m_pythonVersion = PythonAnalyzer::pythonVersion(m_pythonInterpreter);
-    }
+    // Detectar intérprete de Python del sistema (o usar ruta configurada)
+    interpStatusLabel = new QLabel(this);
+    interpStatusLabel->setStyleSheet("padding: 0 8px; color: #333333; font-weight: 500;");
+    ui->statusbar->addPermanentWidget(interpStatusLabel);
+    refreshInterpreterInfo();
 
     // Configurar analizador en tiempo real (debounce de 150 ms)
     analysisTimer->setSingleShot(true);
@@ -96,7 +96,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Construir panel lateral del Explorador estilo VS Code en tema claro
     explorerPanel = new QWidget(this);
-    explorerPanel->setMaximumWidth(280);
+    explorerPanel->setMinimumWidth(140);
     explorerPanel->setStyleSheet("background-color: #f3f3f3; color: #333333;");
     QVBoxLayout *explorerLayout = new QVBoxLayout(explorerPanel);
     explorerLayout->setContentsMargins(0, 0, 0, 0);
@@ -275,9 +275,30 @@ MainWindow::MainWindow(QWidget *parent)
     ui->splitter->setStretchFactor(0, 1);
     ui->splitter->setStretchFactor(1, 0);
 
-    // Proporciones de los paneles
+    // Hacer divisores visibles y fáciles de arrastrar, y permitir redimensionar la ventana libremente
+    setMinimumSize(640, 420);
+    ui->statusbar->setSizeGripEnabled(true);
+    const QString splitterStyle =
+        "QSplitter::handle { background-color: #dcdcdc; }"
+        "QSplitter::handle:hover { background-color: #0e639c; }";
+    ui->splitter->setHandleWidth(5);
+    ui->splitter_2->setHandleWidth(5);
+    ui->splitter->setStyleSheet(splitterStyle);
+    ui->splitter_2->setStyleSheet(splitterStyle);
+
+    // Proporciones iniciales (o restaurar tamaño guardado)
     ui->splitter_2->setSizes({240, 760});
     ui->splitter->setSizes({440, 160});
+    QSettings winSettings("AB Software Group", "ChazarIDE");
+    if (winSettings.contains("window/geometry")) {
+        restoreGeometry(winSettings.value("window/geometry").toByteArray());
+    }
+    if (winSettings.contains("window/splitterH")) {
+        ui->splitter_2->restoreState(winSettings.value("window/splitterH").toByteArray());
+    }
+    if (winSettings.contains("window/splitterV")) {
+        ui->splitter->restoreState(winSettings.value("window/splitterV").toByteArray());
+    }
 
     // Configurar menús completos (Archivo, Editar, Ver, Ejecutar, Ayuda)
     setupMenus();
@@ -285,21 +306,20 @@ MainWindow::MainWindow(QWidget *parent)
     // Iniciar sin ninguna pestaña de archivo abierta (como VS Code)
     editorStack->setCurrentIndex(0);
 
-    // Mostrar permanentemente el intérprete detectado en la esquina derecha de la barra de estado
-    QLabel *interpStatusLabel = new QLabel(this);
-    interpStatusLabel->setStyleSheet("padding: 0 8px; color: #333333; font-weight: 500;");
     if (m_pythonInterpreter.isEmpty()) {
-        interpStatusLabel->setText("Python: No detectado");
-        ui->statusbar->showMessage("Advertencia: No se detectó un intérprete de Python en el sistema.");
+        ui->statusbar->showMessage("Advertencia: No se detectó un intérprete real de Python en el sistema.");
     } else {
-        interpStatusLabel->setText(QString("%1 (%2)").arg(m_pythonVersion, m_pythonInterpreter));
         ui->statusbar->showMessage(QString("%1 detectado correctamente").arg(m_pythonVersion), 4000);
     }
-    ui->statusbar->addPermanentWidget(interpStatusLabel);
 }
 
 MainWindow::~MainWindow()
 {
+    QSettings winSettings("AB Software Group", "ChazarIDE");
+    winSettings.setValue("window/geometry", saveGeometry());
+    winSettings.setValue("window/splitterH", ui->splitter_2->saveState());
+    winSettings.setValue("window/splitterV", ui->splitter->saveState());
+
     if (runProcess && runProcess->state() == QProcess::Running) {
         runProcess->kill();
         runProcess->waitForFinished(1000);
@@ -514,6 +534,25 @@ void MainWindow::applySettingsToAllEditors()
     }
 }
 
+void MainWindow::refreshInterpreterInfo()
+{
+    if (!m_settings.customPythonPath.isEmpty()) {
+        m_pythonInterpreter = m_settings.customPythonPath;
+    } else {
+        m_pythonInterpreter = PythonAnalyzer::detectPythonInterpreter();
+    }
+
+    analyzer->setInterpreterPath(m_pythonInterpreter);
+    m_pythonVersion = m_pythonInterpreter.isEmpty() ? QString() : PythonAnalyzer::pythonVersion(m_pythonInterpreter);
+
+    if (m_pythonInterpreter.isEmpty()) {
+        interpStatusLabel->setText("Python: No detectado");
+    } else {
+        QString ver = m_pythonVersion.isEmpty() ? "Python" : m_pythonVersion;
+        interpStatusLabel->setText(QString("%1 (%2)").arg(ver, m_pythonInterpreter));
+    }
+}
+
 void MainWindow::openSettingsDialog()
 {
     SettingsDialog dlg(m_settings, this);
@@ -521,6 +560,8 @@ void MainWindow::openSettingsDialog()
         m_settings = dlg.selectedSettings();
         m_settings.save();
         applySettingsToAllEditors();
+        refreshInterpreterInfo();
+        scheduleAnalysis();
         ui->statusbar->showMessage("Configuración aplicada y guardada.", 2500);
     }
 }
@@ -916,6 +957,10 @@ void MainWindow::on_action_Ejecutar_programa_triggered()
 
     runProcess = new QProcess(this);
     runProcess->setWorkingDirectory(info.absolutePath());
+    QProcessEnvironment procEnv = QProcessEnvironment::systemEnvironment();
+    procEnv.insert("PYTHONIOENCODING", "utf-8");
+    procEnv.insert("PYTHONUTF8", "1");
+    runProcess->setProcessEnvironment(procEnv);
 
     QString *stderrBuffer = new QString();
 
@@ -946,8 +991,19 @@ void MainWindow::on_action_Ejecutar_programa_triggered()
     // Soporte multi-lenguaje: Python primero (usando el intérprete detectado) y otros lenguajes por extensión
     if (ext == "py" || ext.isEmpty()) {
         currentRunningLanguage = "py";
-        QString pyExe = m_pythonInterpreter.isEmpty() ? QString("python3") : m_pythonInterpreter;
-        runProcess->start(pyExe, QStringList() << "-u" << filePath);
+        if (m_pythonInterpreter.isEmpty()) {
+            terminal->setProcessRunning(false);
+            terminal->appendOutput(
+                "❌ No se encontró un intérprete real de Python en este equipo.\n"
+                "   • Ve a Archivo → Configuración... para seleccionar tu python.exe manualmente.\n"
+                "   • O instala Python desde python.org marcando 'Add Python to PATH'.\n"
+            );
+            delete stderrBuffer;
+            runProcess->deleteLater();
+            runProcess = nullptr;
+            return;
+        }
+        runProcess->start(m_pythonInterpreter, QStringList() << "-u" << filePath);
     } else if (ext == "js") {
         runProcess->start("node", QStringList() << filePath);
     } else if (ext == "sh") {

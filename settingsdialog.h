@@ -7,6 +7,7 @@
 class QFontComboBox;
 class QSpinBox;
 class QCheckBox;
+class QLineEdit;
 
 struct EditorSettings
 {
@@ -14,6 +15,7 @@ struct EditorSettings
     int fontSize = 11;
     int tabSpaces = 4;
     bool autoClosePairs = true;
+    QString customPythonPath;
 
     static EditorSettings load();
     void save() const;
@@ -33,6 +35,7 @@ private:
     QSpinBox *m_fontSizeSpin;
     QSpinBox *m_tabSpacesSpin;
     QCheckBox *m_autoCloseCheck;
+    QLineEdit *m_pythonPathEdit;
 };
 
 #endif // SETTINGSDIALOG_H
